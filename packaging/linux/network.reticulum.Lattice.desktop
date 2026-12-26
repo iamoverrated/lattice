@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Lattice
+GenericName=Reticulum Network Client
+Comment=Browse NomadNet sites, discover Reticulum nodes, transfer files, and chat over LXMF
+Exec=reticulum-desktop
+Icon=network.reticulum.Lattice
+Terminal=false
+Categories=Network;Chat;Qt;
+Keywords=Reticulum;RNS;NomadNet;LXMF;Mesh;Micron;
+StartupNotify=true
+StartupWMClass=network.reticulum.Lattice

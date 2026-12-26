@@ -1,0 +1,760 @@
+"""Qt Network & WebSocket client bridging the FastAPI backend into QML."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+from PySide6.QtCore import (
+    Property,
+    QAbstractListModel,
+    QByteArray,
+    QModelIndex,
+    QObject,
+    QSettings,
+    QSortFilterProxyModel,
+    Qt,
+    QTimer,
+    QUrl,
+    Signal,
+    Slot,
+)
+from PySide6.QtGui import QDesktopServices, QGuiApplication
+from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
+from PySide6.QtWebSockets import QWebSocket
+
+
+class NodeListModel(QAbstractListModel):
+    """In-place updatable list model so QML ListView doesn't yeet your scroll back to the top on every announce."""
+
+    DisplayNameRole = Qt.ItemDataRole.UserRole + 1
+    HashRole = Qt.ItemDataRole.UserRole + 2
+    HopsRole = Qt.ItemDataRole.UserRole + 3
+    AnnounceCountRole = Qt.ItemDataRole.UserRole + 4
+    AspectRole = Qt.ItemDataRole.UserRole + 5
+    LastSeenRole = Qt.ItemDataRole.UserRole + 6
+
+    def __init__(self, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self._items: list[dict[str, Any]] = []
+        self._index_by_hash: dict[str, int] = {}
+
+    def rowCount(self, parent: QModelIndex = QModelIndex()) -> int:
+        return 0 if parent.isValid() else len(self._items)
+
+    def roleNames(self) -> dict[int, QByteArray]:
+        return {
+            self.DisplayNameRole: QByteArray(b"displayName"),
+            self.HashRole: QByteArray(b"destinationHash"),
+            self.HopsRole: QByteArray(b"hops"),
+            self.AnnounceCountRole: QByteArray(b"announceCount"),
+            self.AspectRole: QByteArray(b"aspect"),
+            self.LastSeenRole: QByteArray(b"lastSeen"),
+        }
+
+    def data(self, index: QModelIndex, role: int = Qt.ItemDataRole.DisplayRole) -> Any:
+        if not index.isValid() or not (0 <= index.row() < len(self._items)):
+            return None
+        item = self._items[index.row()]
+        if role == self.DisplayNameRole:
+            return item.get("display_name") or ""
+        if role == self.HashRole:
+            return item.get("destination_hash") or ""
+        if role == self.HopsRole:
+            return int(item.get("hops") or 0)
+        if role == self.AnnounceCountRole:
+            return int(item.get("announce_count") or 1)
+        if role == self.AspectRole:
+            return item.get("aspect") or ""
+        if role == self.LastSeenRole:
+            return float(item.get("last_seen") or 0.0)
+        return None
+
+    def reset_sorted(self, items: list[dict[str, Any]]) -> None:
+        self.beginResetModel()
+        self._items = list(items)
+        self._index_by_hash = {
+            str(n.get("destination_hash")): i for i, n in enumerate(self._items)
+        }
+        self.endResetModel()
+
+    def upsert_node(self, node: dict[str, Any]) -> None:
+        h = str(node.get("destination_hash") or "")
+        if not h:
+            return
+        row = self._index_by_hash.get(h)
+        if row is not None and 0 <= row < len(self._items):
+            self._items[row] = node
+            idx = self.index(row, 0)
+            self.dataChanged.emit(idx, idx)
+        else:
+            row = len(self._items)
+            self.beginInsertRows(QModelIndex(), row, row)
+            self._items.append(node)
+            self._index_by_hash[h] = row
+            self.endInsertRows()
+
+
+class NodeFilterProxyModel(QSortFilterProxyModel):
+    """Case-insensitive filter proxy over NodeListModel."""
+
+    filterTextChanged = Signal()
+
+    def __init__(self, source: NodeListModel, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self.setSourceModel(source)
+        self._filter_text = ""
+
+    @Property(str, notify=filterTextChanged)
+    def filterText(self) -> str:
+        return self._filter_text
+
+    @filterText.setter
+    def filterText(self, value: str) -> None:
+        cleaned = value.strip().lower()
+        if cleaned != self._filter_text:
+            self._filter_text = cleaned
+            self.invalidateFilter()
+            self.filterTextChanged.emit()
+
+    def filterAcceptsRow(self, source_row: int, source_parent: QModelIndex) -> bool:
+        if not self._filter_text:
+            return True
+        src = self.sourceModel()
+        if src is None:
+            return True
+        idx = src.index(source_row, 0, source_parent)
+        name = str(src.data(idx, NodeListModel.DisplayNameRole) or "").lower()
+        h = str(src.data(idx, NodeListModel.HashRole) or "").lower()
+        return self._filter_text in name or self._filter_text in h
+
+
+class BackendClient(QObject):
+    """REST + WebSocket client exposed to QML."""
+
+    serverUrlChanged = Signal()
+    themeNameChanged = Signal()
+    rnsConnectedChanged = Signal()
+    wsConnectedChanged = Signal()
+    nodesChanged = Signal()
+    bookmarksChanged = Signal()
+    downloadsChanged = Signal()
+    lxmfIdentityChanged = Signal()
+    conversationsChanged = Signal()
+    messagesChanged = Signal()
+    friendsChanged = Signal()
+    blockedChanged = Signal()
+    propagationChanged = Signal()
+    settingsLoaded = Signal("QVariantMap")
+    settingsSaved = Signal(bool)
+    pageLoaded = Signal("QVariantMap")
+    pageError = Signal(str)
+    statusMessage = Signal(str)
+
+    def __init__(self, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self._settings = QSettings("ReticulumClient", "Desktop")
+        self._server_url: str = str(
+            self._settings.value("serverUrl", "http://localhost:8000")
+        ).rstrip("/")
+        self._theme_name: str = str(self._settings.value("themeName", "yorha"))
+        self._rns_connected: bool = False
+        self._ws_connected: bool = False
+        self._nodes: list[dict[str, Any]] = []
+        self._node_model = NodeListModel(self)
+        self._directory_proxy = NodeFilterProxyModel(self._node_model, self)
+        self._rail_proxy = NodeFilterProxyModel(self._node_model, self)
+        self._bookmarks: list[dict[str, Any]] = []
+        self._downloads: list[dict[str, Any]] = []
+        self._lxmf_address: str = ""
+        self._conversations: list[dict[str, Any]] = []
+        self._lxmf_peers: list[dict[str, Any]] = []
+        self._active_peer: str = ""
+        self._messages: list[dict[str, Any]] = []
+        self._friends: list[dict[str, Any]] = []
+        self._blocked: list[dict[str, Any]] = []
+        self._propagation_node: str = ""
+        self._propagation_nodes: list[dict[str, Any]] = []
+
+        self._nam = QNetworkAccessManager(self)
+        self._pending_replies: set[QNetworkReply] = set()
+
+        self._announces_ws = QWebSocket()
+        self._announces_ws.connected.connect(self._on_announces_connected)
+        self._announces_ws.disconnected.connect(self._on_announces_disconnected)
+        self._announces_ws.textMessageReceived.connect(self._on_announces_message)
+
+        self._downloads_ws = QWebSocket()
+        self._downloads_ws.textMessageReceived.connect(self._on_downloads_message)
+
+        self._messages_ws = QWebSocket()
+        self._messages_ws.textMessageReceived.connect(self._on_messages_message)
+
+        self._reconnect_timer = QTimer(self)
+        self._reconnect_timer.setSingleShot(True)
+        self._reconnect_timer.setInterval(3000)
+        self._reconnect_timer.timeout.connect(self.connectStreams)
+
+    @Property(str, notify=serverUrlChanged)
+    def serverUrl(self) -> str:
+        return self._server_url
+
+    @serverUrl.setter
+    def serverUrl(self, value: str) -> None:
+        cleaned = value.strip().rstrip("/")
+        if cleaned and cleaned != self._server_url:
+            self._server_url = cleaned
+            self._settings.setValue("serverUrl", cleaned)
+            self.serverUrlChanged.emit()
+
+    @Property(str, notify=themeNameChanged)
+    def themeName(self) -> str:
+        return self._theme_name
+
+    @themeName.setter
+    def themeName(self, value: str) -> None:
+        if value != self._theme_name:
+            self._theme_name = value
+            self._settings.setValue("themeName", value)
+            self.themeNameChanged.emit()
+
+    @Property(bool, notify=rnsConnectedChanged)
+    def rnsConnected(self) -> bool:
+        return self._rns_connected
+
+    @Property(bool, notify=wsConnectedChanged)
+    def wsConnected(self) -> bool:
+        return self._ws_connected
+
+    @Property("QVariantList", notify=nodesChanged)
+    def nodes(self) -> list[dict[str, Any]]:
+        return self._nodes
+
+    @Property(QObject, constant=True)
+    def directoryNodesModel(self) -> QObject:
+        return self._directory_proxy
+
+    @Property(QObject, constant=True)
+    def railNodesModel(self) -> QObject:
+        return self._rail_proxy
+
+    @Property(int, notify=nodesChanged)
+    def nodeCount(self) -> int:
+        return self._node_model.rowCount()
+
+    @Property("QVariantList", notify=bookmarksChanged)
+    def bookmarks(self) -> list[dict[str, Any]]:
+        return self._bookmarks
+
+    @Property("QVariantList", notify=downloadsChanged)
+    def downloads(self) -> list[dict[str, Any]]:
+        return self._downloads
+
+    @Property(str, notify=lxmfIdentityChanged)
+    def lxmfAddress(self) -> str:
+        return self._lxmf_address
+
+    @Property("QVariantList", notify=conversationsChanged)
+    def conversations(self) -> list[dict[str, Any]]:
+        return self._conversations
+
+    @Property("QVariantList", notify=conversationsChanged)
+    def lxmfPeers(self) -> list[dict[str, Any]]:
+        return self._lxmf_peers
+
+    @Property(str, notify=messagesChanged)
+    def activePeer(self) -> str:
+        return self._active_peer
+
+    @Property("QVariantList", notify=messagesChanged)
+    def messages(self) -> list[dict[str, Any]]:
+        return self._messages
+
+    @Property("QVariantList", notify=friendsChanged)
+    def friends(self) -> list[dict[str, Any]]:
+        return self._friends
+
+    @Property("QVariantList", notify=blockedChanged)
+    def blocked(self) -> list[dict[str, Any]]:
+        return self._blocked
+
+    @Property(str, notify=propagationChanged)
+    def propagationNode(self) -> str:
+        return self._propagation_node
+
+    @Property("QVariantList", notify=propagationChanged)
+    def propagationNodes(self) -> list[dict[str, Any]]:
+        return self._propagation_nodes
+
+    def _ws_url(self, path: str) -> QUrl:
+        if self._server_url.startswith("https://"):
+            base = "wss://" + self._server_url[len("https://") :]
+        elif self._server_url.startswith("http://"):
+            base = "ws://" + self._server_url[len("http://") :]
+        else:
+            base = "ws://" + self._server_url
+        return QUrl(f"{base}{path}")
+
+    @Slot()
+    def connectAll(self) -> None:
+        self.checkHealth()
+        self.fetchNodes("")
+        self.fetchBookmarks()
+        self.fetchDownloads()
+        self.fetchLxmfIdentity()
+        self.fetchConversations()
+        self.fetchFriends()
+        self.fetchBlocked()
+        self.fetchPropagation()
+        self.connectStreams()
+
+    @Slot()
+    def connectStreams(self) -> None:
+        self._announces_ws.close()
+        self._downloads_ws.close()
+        self._messages_ws.close()
+        self._announces_ws.open(self._ws_url("/ws/announces"))
+        self._downloads_ws.open(self._ws_url("/ws/downloads"))
+        self._messages_ws.open(self._ws_url("/ws/messages"))
+
+    def _on_announces_connected(self) -> None:
+        self._ws_connected = True
+        self.wsConnectedChanged.emit()
+
+    def _on_announces_disconnected(self) -> None:
+        self._ws_connected = False
+        self.wsConnectedChanged.emit()
+        self._reconnect_timer.start()
+
+    @staticmethod
+    def _sort_nodes_stable(nodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return sorted(
+            nodes,
+            key=lambda n: (
+                not bool((n.get("display_name") or "").strip()),
+                (n.get("display_name") or "").strip().lower(),
+                n.get("destination_hash") or "",
+            ),
+        )
+
+    def _on_announces_message(self, text: str) -> None:
+        try:
+            msg = json.loads(text)
+        except Exception:
+            return
+        if msg.get("type") == "snapshot" and isinstance(msg.get("nodes"), list):
+            sorted_nodes = self._sort_nodes_stable(msg["nodes"])
+            self._nodes = sorted_nodes
+            self._node_model.reset_sorted(sorted_nodes)
+            self.nodesChanged.emit()
+        elif msg.get("type") == "announce" and isinstance(msg.get("node"), dict):
+            node = msg["node"]
+            self._node_model.upsert_node(node)
+            self._nodes = self._node_model._items
+            self.nodesChanged.emit()
+
+    def _on_downloads_message(self, text: str) -> None:
+        try:
+            msg = json.loads(text)
+        except Exception:
+            return
+        if msg.get("type") == "snapshot" and isinstance(msg.get("downloads"), list):
+            self._downloads = msg["downloads"]
+            self.downloadsChanged.emit()
+        elif msg.get("type") == "download" and isinstance(msg.get("download"), dict):
+            dl = msg["download"]
+            dl_id = dl.get("id")
+            updated = [d for d in self._downloads if d.get("id") != dl_id]
+            updated.insert(0, dl)
+            updated.sort(key=lambda d: d.get("created_at", 0), reverse=True)
+            self._downloads = updated
+            self.downloadsChanged.emit()
+
+    def _on_messages_message(self, text: str) -> None:
+        try:
+            msg = json.loads(text)
+        except Exception:
+            return
+        if msg.get("type") == "message" and isinstance(msg.get("message"), dict):
+            item = msg["message"]
+            if item.get("peer_hash") == self._active_peer:
+                mid = item.get("id")
+                updated = [m for m in self._messages if m.get("id") != mid]
+                updated.append(item)
+                updated.sort(key=lambda m: (m.get("timestamp", 0), m.get("id", 0)))
+                self._messages = updated
+                self.messagesChanged.emit()
+            self.fetchConversations()
+
+    def _request(
+        self,
+        method: str,
+        path: str,
+        body: dict[str, Any] | None = None,
+        on_success: Any = None,
+        on_error: Any = None,
+    ) -> None:
+        req = QNetworkRequest(QUrl(f"{self._server_url}{path}"))
+        req.setHeader(QNetworkRequest.KnownHeaders.ContentTypeHeader, "application/json")
+        raw_body = QByteArray(json.dumps(body).encode("utf-8")) if body is not None else QByteArray()
+
+        if method == "GET":
+            reply = self._nam.get(req)
+        elif method == "POST":
+            reply = self._nam.post(req, raw_body)
+        elif method == "DELETE":
+            reply = self._nam.deleteResource(req)
+        else:
+            raise ValueError(f"Unsupported HTTP method: {method}")
+
+        self._pending_replies.add(reply)
+
+        def finished() -> None:
+            self._pending_replies.discard(reply)
+            data = bytes(reply.readAll())
+            if reply.error() != QNetworkReply.NetworkError.NoError:
+                err_msg = reply.errorString()
+                try:
+                    parsed_err = json.loads(data.decode("utf-8"))
+                    if "detail" in parsed_err:
+                        err_msg = str(parsed_err["detail"])
+                except Exception:
+                    pass
+                reply.deleteLater()
+                if on_error:
+                    on_error(err_msg)
+                return
+
+            reply.deleteLater()
+            if on_success:
+                try:
+                    parsed = json.loads(data.decode("utf-8")) if data else {}
+                except Exception:
+                    parsed = {}
+                on_success(parsed)
+
+        reply.finished.connect(finished)
+
+    @Slot()
+    def checkHealth(self) -> None:
+        def ok(data: dict[str, Any]) -> None:
+            rns_ok = bool((data.get("rns") or {}).get("connected"))
+            if rns_ok != self._rns_connected:
+                self._rns_connected = rns_ok
+                self.rnsConnectedChanged.emit()
+
+        def err(_: str) -> None:
+            if self._rns_connected:
+                self._rns_connected = False
+                self.rnsConnectedChanged.emit()
+
+        self._request("GET", "/api/health", on_success=ok, on_error=err)
+
+    @Slot(str)
+    def fetchNodes(self, search: str = "") -> None:
+        query = f"?limit=200&search={QUrl.toPercentEncoding(search).data().decode()}" if search.strip() else "?limit=200"
+
+        def ok(data: dict[str, Any]) -> None:
+            sorted_nodes = self._sort_nodes_stable(data.get("nodes", []))
+            self._nodes = sorted_nodes
+            self._node_model.reset_sorted(sorted_nodes)
+            self.nodesChanged.emit()
+
+        self._request("GET", f"/api/nodes{query}", on_success=ok)
+
+    @Slot(str, "QVariantMap", bool)
+    def browse(
+        self,
+        address: str,
+        form_data: dict[str, Any] | None = None,
+        refresh: bool = False,
+    ) -> None:
+        payload: dict[str, Any] = {
+            "address": address,
+            "refresh": refresh,
+        }
+        if form_data:
+            payload["data"] = dict(form_data)
+
+        self._request(
+            "POST",
+            "/api/browse",
+            body=payload,
+            on_success=lambda data: self.pageLoaded.emit(data),
+            on_error=lambda err: self.pageError.emit(err),
+        )
+
+    @Slot()
+    def fetchBookmarks(self) -> None:
+        def ok(data: dict[str, Any]) -> None:
+            self._bookmarks = data.get("bookmarks", [])
+            self.bookmarksChanged.emit()
+
+        self._request("GET", "/api/bookmarks", on_success=ok)
+
+    @Slot(str, str, "QVariantMap")
+    def addBookmark(
+        self,
+        title: str,
+        address: str,
+        form_data: dict[str, Any] | None = None,
+    ) -> None:
+        payload: dict[str, Any] = {"title": title, "address": address}
+        if form_data:
+            payload["data"] = dict(form_data)
+
+        def ok(_: dict[str, Any]) -> None:
+            self.fetchBookmarks()
+            self.statusMessage.emit("Bookmark saved.")
+
+        self._request("POST", "/api/bookmarks", body=payload, on_success=ok)
+
+    @Slot(int)
+    def deleteBookmark(self, bookmark_id: int) -> None:
+        self._request(
+            "DELETE",
+            f"/api/bookmarks/{bookmark_id}",
+            on_success=lambda _: self.fetchBookmarks(),
+        )
+
+    @Slot()
+    def fetchDownloads(self) -> None:
+        def ok(data: dict[str, Any]) -> None:
+            self._downloads = data.get("downloads", [])
+            self.downloadsChanged.emit()
+
+        self._request("GET", "/api/downloads", on_success=ok)
+
+    @Slot(str)
+    def enqueueDownload(self, address: str) -> None:
+        self._request(
+            "POST",
+            "/api/downloads",
+            body={"address": address},
+            on_success=lambda _: self.fetchDownloads(),
+            on_error=lambda err: self.statusMessage.emit(f"Queue failed: {err}"),
+        )
+
+    @Slot(int)
+    def cancelDownload(self, download_id: int) -> None:
+        self._request(
+            "POST",
+            f"/api/downloads/{download_id}/cancel",
+            body={},
+            on_success=lambda _: self.fetchDownloads(),
+        )
+
+    @Slot(int)
+    def deleteDownload(self, download_id: int) -> None:
+        self._request(
+            "DELETE",
+            f"/api/downloads/{download_id}",
+            on_success=lambda _: self.fetchDownloads(),
+        )
+
+    @Slot(int, QUrl)
+    def saveDownloadToFile(self, download_id: int, dest_url: QUrl) -> None:
+        local_path = dest_url.toLocalFile()
+        if not local_path:
+            return
+        req = QNetworkRequest(QUrl(f"{self._server_url}/api/downloads/{download_id}/content"))
+        reply = self._nam.get(req)
+        self._pending_replies.add(reply)
+
+        def finished() -> None:
+            self._pending_replies.discard(reply)
+            if reply.error() == QNetworkReply.NetworkError.NoError:
+                Path(local_path).write_bytes(bytes(reply.readAll()))
+                self.statusMessage.emit(f"Saved to {local_path}")
+            else:
+                self.statusMessage.emit(f"Save failed: {reply.errorString()}")
+            reply.deleteLater()
+
+        reply.finished.connect(finished)
+
+    @Slot(str)
+    def copyToClipboard(self, text: str) -> None:
+        cb = QGuiApplication.clipboard()
+        if cb is not None:
+            cb.setText(text)
+            self.statusMessage.emit("Copied to clipboard.")
+
+    @Slot(str)
+    def openExternalUrl(self, url: str) -> None:
+        QDesktopServices.openUrl(QUrl(url))
+
+    @Slot()
+    def fetchLxmfIdentity(self) -> None:
+        def ok(data: dict[str, Any]) -> None:
+            self._lxmf_address = str(data.get("address") or "")
+            self.lxmfIdentityChanged.emit()
+
+        self._request("GET", "/api/lxmf/identity", on_success=ok)
+
+    @Slot()
+    def announceLxmf(self) -> None:
+        self._request(
+            "POST",
+            "/api/lxmf/announce",
+            body={},
+            on_success=lambda _: self.statusMessage.emit("LXMF identity announced."),
+            on_error=lambda err: self.statusMessage.emit(f"Announce failed: {err}"),
+        )
+
+    @Slot()
+    def fetchConversations(self) -> None:
+        def ok(data: dict[str, Any]) -> None:
+            self._conversations = data.get("conversations", [])
+            self._lxmf_peers = data.get("peers", [])
+            self.conversationsChanged.emit()
+
+        self._request("GET", "/api/lxmf/conversations", on_success=ok)
+
+    @Slot(str)
+    def openConversation(self, peer_hash: str) -> None:
+        clean = peer_hash.strip().lower()
+        self._active_peer = clean
+        self.messagesChanged.emit()
+
+        def ok(data: dict[str, Any]) -> None:
+            self._messages = data.get("messages", [])
+            self.messagesChanged.emit()
+
+        self._request("GET", f"/api/lxmf/messages/{clean}", on_success=ok)
+
+    @Slot(str, str)
+    def sendLxmfMessage(self, peer_hash: str, content: str) -> None:
+        clean_peer = peer_hash.strip().lower()
+        if not clean_peer or not content.strip():
+            return
+        self._request(
+            "POST",
+            "/api/lxmf/send",
+            body={"peer_hash": clean_peer, "content": content},
+            on_error=lambda err: self.statusMessage.emit(f"Send failed: {err}"),
+        )
+
+    @Slot(int)
+    def cancelLxmfMessage(self, message_id: int) -> None:
+        self._request("POST", f"/api/lxmf/messages/{message_id}/cancel", body={})
+
+    @Slot(int)
+    def retryLxmfMessage(self, message_id: int) -> None:
+        self._request(
+            "POST",
+            f"/api/lxmf/messages/{message_id}/retry",
+            body={},
+            on_error=lambda err: self.statusMessage.emit(f"Retry failed: {err}"),
+        )
+
+    @Slot(str)
+    def clearConversation(self, peer_hash: str) -> None:
+        clean = peer_hash.strip().lower()
+        if not clean:
+            return
+
+        def ok(_: dict[str, Any]) -> None:
+            if self._active_peer == clean:
+                self._messages = []
+                self.messagesChanged.emit()
+            self.fetchConversations()
+
+        self._request("DELETE", f"/api/lxmf/messages/{clean}", on_success=ok)
+
+    @Slot()
+    def fetchFriends(self) -> None:
+        self._request(
+            "GET",
+            "/api/lxmf/friends",
+            on_success=lambda d: self._set_friends(d.get("friends", [])),
+        )
+
+    def _set_friends(self, items: list[dict[str, Any]]) -> None:
+        self._friends = items
+        self.friendsChanged.emit()
+
+    @Slot(str, str)
+    def addFriend(self, peer_hash: str, alias: str = "") -> None:
+        self._request(
+            "POST",
+            "/api/lxmf/friends",
+            body={"peer_hash": peer_hash.strip().lower(), "alias": alias},
+            on_success=lambda _: (self.fetchFriends(), self.fetchConversations()),
+        )
+
+    @Slot(str)
+    def removeFriend(self, peer_hash: str) -> None:
+        self._request(
+            "DELETE",
+            f"/api/lxmf/friends/{peer_hash.strip().lower()}",
+            on_success=lambda _: (self.fetchFriends(), self.fetchConversations()),
+        )
+
+    @Slot()
+    def fetchBlocked(self) -> None:
+        self._request(
+            "GET",
+            "/api/lxmf/blocked",
+            on_success=lambda d: self._set_blocked(d.get("blocked", [])),
+        )
+
+    def _set_blocked(self, items: list[dict[str, Any]]) -> None:
+        self._blocked = items
+        self.blockedChanged.emit()
+
+    @Slot(str)
+    def blockPeer(self, peer_hash: str) -> None:
+        clean = peer_hash.strip().lower()
+        self._request(
+            "POST",
+            "/api/lxmf/blocked",
+            body={"peer_hash": clean, "reason": "Blocked by user"},
+            on_success=lambda _: (self.fetchBlocked(), self.fetchConversations()),
+        )
+
+    @Slot(str)
+    def unblockPeer(self, peer_hash: str) -> None:
+        self._request(
+            "DELETE",
+            f"/api/lxmf/blocked/{peer_hash.strip().lower()}",
+            on_success=lambda _: (self.fetchBlocked(), self.fetchConversations()),
+        )
+
+    @Slot()
+    def fetchPropagation(self) -> None:
+        def ok(d: dict[str, Any]) -> None:
+            self._propagation_node = d.get("propagation_node") or ""
+            self._propagation_nodes = d.get("nodes", [])
+            self.propagationChanged.emit()
+
+        self._request("GET", "/api/lxmf/propagation", on_success=ok)
+
+    @Slot(str)
+    def setPropagationNode(self, node_hash: str) -> None:
+        self._request(
+            "POST",
+            "/api/lxmf/propagation",
+            body={"node_hash": node_hash.strip()},
+            on_success=lambda _: self.fetchPropagation(),
+        )
+
+    @Slot()
+    def fetchSettings(self) -> None:
+        self._request(
+            "GET",
+            "/api/settings",
+            on_success=lambda d: self.settingsLoaded.emit(d),
+        )
+
+    @Slot(str, str)
+    def saveSettings(self, lxmf_display_name: str, rns_config_text: str) -> None:
+        self._request(
+            "POST",
+            "/api/settings",
+            body={
+                "lxmf_display_name": lxmf_display_name,
+                "rns_config_text": rns_config_text,
+            },
+            on_success=lambda d: self.settingsSaved.emit(bool(d.get("restart_required", False))),
+        )

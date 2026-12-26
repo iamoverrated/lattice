@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>network.reticulum.Lattice</id>
+  <name>Lattice</name>
+  <summary>Modern Reticulum (RNS) &amp; NomadNet desktop client</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <description>
+    <p>
+      Lattice is a native Qt 6 / QML desktop client for the Reticulum Network Stack (RNS).
+      Discover NomadNet and LXMF peers, browse Micron (.mu) pages with tabs and bookmarks,
+      download files over Reticulum's Resource API, and chat over LXMF.
+    </p>
+  </description>
+  <launchable type="desktop-id">network.reticulum.Lattice.desktop</launchable>
+  <categories>
+    <category>Network</category>
+    <category>Chat</category>
+  </categories>
+</component>

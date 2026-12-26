@@ -1,0 +1,16 @@
+[reticulum]
+  enable_transport = False
+  share_instance = Yes
+  shared_instance_port = 37428
+  instance_control_port = 37429
+  panic_on_interface_error = No
+
+[logging]
+  loglevel = 4
+
+[interfaces]
+  [[RMAP Backbone]]
+    type = TCPClientInterface
+    enabled = Yes
+    target_host = rmap.world
+    target_port = 4242

@@ -1,0 +1,46 @@
+app-id: network.reticulum.Lattice
+runtime: org.kde.Platform
+runtime-version: '6.8'
+sdk: org.kde.Sdk
+command: reticulum-desktop
+
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --filesystem=xdg-download
+
+modules:
+  - name: krb5
+    subdir: src
+    config-opts:
+      - --disable-static
+      - --without-system-verto
+    sources:
+      - type: archive
+        path: krb5-1.21.3.tar.gz
+
+  - name: python-deps
+    buildsystem: simple
+    build-commands:
+      - pip3 install --no-index --find-links=packaging/flatpak/wheels --no-build-isolation --prefix=/app PySide6-Essentials PySide6-Addons fastapi "uvicorn[standard]" rns lxmf
+    sources:
+      - type: dir
+        path: ../..
+
+  - name: lattice
+    buildsystem: simple
+    build-commands:
+      - mkdir -p /app/share/lattice/backend /app/share/lattice/desktop
+      - cp -r backend/app backend/pyproject.toml /app/share/lattice/backend/
+      - cp -r desktop/reticulum_desktop desktop/pyproject.toml /app/share/lattice/desktop/
+      - pip3 install --no-deps --no-build-isolation --prefix=/app /app/share/lattice/backend
+      - pip3 install --no-deps --no-build-isolation --prefix=/app /app/share/lattice/desktop
+      - install -Dm644 packaging/linux/network.reticulum.Lattice.desktop /app/share/applications/network.reticulum.Lattice.desktop
+      - install -Dm644 packaging/linux/network.reticulum.Lattice.svg /app/share/icons/hicolor/scalable/apps/network.reticulum.Lattice.svg
+      - install -Dm644 packaging/flatpak/network.reticulum.Lattice.metainfo.xml /app/share/metainfo/network.reticulum.Lattice.metainfo.xml
+    sources:
+      - type: dir
+        path: ../..

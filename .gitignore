@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+dist/
+build/
+
+# Local runtime data & databases
+docker/data/
+*.db
+*.db-shm
+*.db-wal
+
+# Local tests
+backend/tests/
+
+# Flatpak build artifacts
+build-dir/
+.flatpak-builder/
+repo/
+*.flatpak
+packaging/flatpak/wheels/
+packaging/flatpak/krb5-*.tar.gz

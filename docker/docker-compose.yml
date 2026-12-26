@@ -1,0 +1,17 @@
+services:
+  reticulum-client:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    container_name: reticulum-client
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/data:Z
+    environment:
+      - RNS_CONFIG_DIR=/data/reticulum
+      - DB_PATH=/data/client.db
+      - WEB_DIR=/app/web
+      - RNS_ASPECT_FILTER=nomadnetwork.node
+      - LOG_LEVEL=INFO

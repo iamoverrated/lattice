@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="yorha">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RNS // RETICULUM TERMINAL</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="scanline-overlay" aria-hidden="true"></div>
+
+  <div class="app-shell">
+    <header class="topbar window-panel">
+      <div class="window-titlebar">
+        <span class="titlebar-glyph" aria-hidden="true">■</span>
+        <span class="titlebar-text">RETICULUM NETWORK SYSTEM // CLIENT v0.2</span>
+        <div class="titlebar-stripes" aria-hidden="true"></div>
+        <div class="titlebar-controls">
+          <button id="theme-toggle" type="button" class="btn-system" title="Switch UI theme">THEME: YORHA</button>
+        </div>
+      </div>
+
+      <div class="topbar-body">
+        <div class="brand">
+          <div class="brand-emblem" aria-hidden="true">
+            <span></span>
+          </div>
+          <div>
+            <h1>RETICULUM</h1>
+            <p class="subtitle">NOMADNET ANNOUNCE INDEX &amp; MICRON (<code>.mu</code>) TERMINAL</p>
+          </div>
+        </div>
+
+        <nav class="nav-tabs" aria-label="Primary views">
+          <button id="nav-directory" type="button" class="nav-tab active">
+            <span class="tab-marker" aria-hidden="true">■</span> DIRECTORY
+          </button>
+          <button id="nav-browser" type="button" class="nav-tab">
+            <span class="tab-marker" aria-hidden="true">■</span> BROWSER
+          </button>
+          <button id="nav-files" type="button" class="nav-tab">
+            <span class="tab-marker" aria-hidden="true">■</span> FILES
+          </button>
+          <button id="nav-chat" type="button" class="nav-tab">
+            <span class="tab-marker" aria-hidden="true">■</span> CHAT
+          </button>
+        </nav>
+
+        <div class="status-group">
+          <span id="rns-status" class="badge badge-muted" title="Reticulum daemon status">RNS: CHECKING</span>
+          <span id="ws-status" class="badge badge-muted" title="WebSocket stream status">STREAM: LINKING</span>
+          <span id="node-count" class="badge badge-accent">0 NODES</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Directory View -->
+    <section id="view-directory" class="window-panel">
+      <div class="window-titlebar">
+        <span class="titlebar-glyph" aria-hidden="true">□</span>
+        <span class="titlebar-text">NODE DIRECTORY // NOMADNET.NODE</span>
+        <div class="titlebar-stripes" aria-hidden="true"></div>
+      </div>
+
+      <div class="panel-body">
+        <div class="controls">
+          <div class="search-wrap">
+            <span class="input-prefix" aria-hidden="true">QUERY &gt;</span>
+            <input
+              id="search-input"
+              type="search"
+              placeholder="Filter by node name or 32-char destination hash..."
+              autocomplete="off"
+              aria-label="Search nodes"
+            />
+            <button id="clear-search" type="button" class="btn-secondary" hidden>Clear</button>
+          </div>
+          <button id="refresh-btn" type="button" class="btn-secondary">Refresh</button>
+        </div>
+
+        <main class="table-card">
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Node Identifier</th>
+                  <th>Destination Hash</th>
+                  <th class="num">Hops</th>
+                  <th class="num">Announces</th>
+                  <th class="num">Last Seen</th>
+                  <th class="num">Link</th>
+                </tr>
+              </thead>
+              <tbody id="nodes-tbody">
+                <tr class="empty-row">
+                  <td colspan="6">LISTENING FOR NOMADNET ANNOUNCES...</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </main>
+      </div>
+    </section>
+
+    <!-- Micron Browser View -->
+    <section id="view-browser" class="window-panel" hidden>
+      <div class="window-titlebar">
+        <span class="titlebar-glyph" aria-hidden="true">□</span>
+        <span class="titlebar-text">MICRON VIEWER // .MU INTERPRETER</span>
+        <div class="titlebar-stripes" aria-hidden="true"></div>
+      </div>
+
+      <div class="panel-body">
+        <div class="browser-tabs-bar">
+          <div id="browser-tabs" class="browser-tabs"></div>
+          <button id="new-tab-btn" type="button" class="btn-secondary btn-sm" title="New tab">+ TAB</button>
+        </div>
+
+        <div class="browser-toolbar">
+          <button id="nav-back" type="button" class="btn-secondary btn-sm" title="Back" disabled>&larr;</button>
+          <button id="nav-forward" type="button" class="btn-secondary btn-sm" title="Forward" disabled>&rarr;</button>
+          <button id="nav-reload" type="button" class="btn-secondary btn-sm" title="Reload (bypass cache)">Refresh</button>
+          <form id="address-form" class="address-form">
+            <span class="input-prefix" aria-hidden="true">RNS://</span>
+            <input
+              id="address-input"
+              type="text"
+              placeholder="Enter destination hash or hash:/page/index.mu"
+              autocomplete="off"
+              aria-label="Micron address"
+            />
+            <button type="submit" class="btn-primary btn-sm">Go</button>
+          </form>
+          <button id="bookmark-btn" type="button" class="btn-secondary btn-sm" title="Bookmark this page">&#9734; Bookmark</button>
+          <button id="source-btn" type="button" class="btn-secondary btn-sm" title="Toggle raw .mu source">Raw .mu</button>
+          <button id="nodes-rail-btn" type="button" class="btn-secondary btn-sm" title="Toggle live nodes sidebar">Nodes</button>
+          <button id="drawer-btn" type="button" class="btn-secondary btn-sm" title="History">History</button>
+        </div>
+
+        <div id="browser-meta" class="browser-meta" hidden></div>
+
+        <div class="browser-workspace">
+          <aside id="nodes-rail" class="nodes-rail">
+            <div class="drawer-section">
+              <div class="drawer-header">
+                <h2>■ LIVE NODES</h2>
+              </div>
+              <input
+                id="nodes-rail-search"
+                type="search"
+                class="rail-search"
+                placeholder="Filter nodes..."
+                autocomplete="off"
+                aria-label="Filter live nodes"
+              />
+              <ul id="nodes-rail-list" class="library-list rail-list"></ul>
+            </div>
+            <div class="drawer-section">
+              <div class="drawer-header">
+                <h2>■ BOOKMARKS</h2>
+              </div>
+              <ul id="bookmarks-list" class="library-list"></ul>
+            </div>
+          </aside>
+
+          <aside id="library-drawer" class="library-drawer" hidden>
+            <div class="drawer-section">
+              <div class="drawer-header">
+                <h2>■ HISTORY LOG</h2>
+                <div>
+                  <button id="clear-history-btn" type="button" class="btn-link">Clear</button>
+                  <button id="close-drawer-btn" type="button" class="btn-link" style="margin-left:8px">Close</button>
+                </div>
+              </div>
+              <ul id="history-list" class="library-list"></ul>
+            </div>
+          </aside>
+
+          <div class="browser-viewport">
+            <div id="page-content" class="page-content">
+              <div class="browser-empty">
+                <p>NO ACTIVE DOCUMENT. ENTER A NOMADNET DESTINATION HASH ABOVE OR SELECT <strong>BROWSE</strong> FROM THE DIRECTORY.</p>
+              </div>
+            </div>
+            <pre id="page-raw" class="page-raw" hidden></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- File Share & Media Manager View -->
+    <section id="view-files" class="window-panel" hidden>
+      <div class="window-titlebar">
+        <span class="titlebar-glyph" aria-hidden="true">□</span>
+        <span class="titlebar-text">FILE TRANSFER &amp; MEDIA MANAGER // RNS RESOURCE API</span>
+        <div class="titlebar-stripes" aria-hidden="true"></div>
+      </div>
+
+      <div class="panel-body">
+        <form id="download-form" class="controls">
+          <div class="search-wrap">
+            <span class="input-prefix" aria-hidden="true">RNS://</span>
+            <input
+              id="download-address-input"
+              type="text"
+              placeholder="Enter file address (e.g. <hash>:/file/archive.zip or <hash>:/file/photo.png)"
+              autocomplete="off"
+              aria-label="Remote file address"
+            />
+          </div>
+          <button type="submit" class="btn-primary">Download</button>
+        </form>
+
+        <div class="files-workspace">
+          <div class="table-card files-table-wrap">
+            <div class="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Filename</th>
+                    <th>Status</th>
+                    <th>Progress</th>
+                    <th class="num">Size</th>
+                    <th class="num">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="downloads-tbody">
+                  <tr class="empty-row">
+                    <td colspan="5">NO TRANSFERS QUEUED. CLICK A /file/ LINK IN THE BROWSER OR QUEUE ONE ABOVE.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <aside id="media-preview-panel" class="media-preview-panel" hidden>
+            <div class="drawer-header">
+              <h2 id="preview-title">■ MEDIA PREVIEW</h2>
+              <button id="close-preview-btn" type="button" class="btn-link">CLOSE</button>
+            </div>
+            <div id="preview-body" class="preview-body"></div>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <!-- LXMF Chat View -->
+    <section id="view-chat" class="window-panel" hidden>
+      <div class="window-titlebar">
+        <span class="titlebar-glyph" aria-hidden="true">□</span>
+        <span class="titlebar-text">LXMF MESSAGING // COMMUNITY LAYER</span>
+        <div class="titlebar-stripes" aria-hidden="true"></div>
+      </div>
+
+      <div class="panel-body">
+        <div class="controls">
+          <div class="search-wrap">
+            <span class="input-prefix" aria-hidden="true">MY LXMF</span>
+            <input id="lxmf-my-address" type="text" readonly value="(initializing...)" aria-label="My LXMF address" />
+            <button id="lxmf-copy-btn" type="button" class="btn-secondary">Copy</button>
+          </div>
+          <button id="lxmf-announce-btn" type="button" class="btn-secondary">Announce</button>
+          <div class="search-wrap" style="max-width:340px">
+            <span class="input-prefix" aria-hidden="true">PROP</span>
+            <input id="lxmf-prop-input" type="text" placeholder="Propagation node hash (optional)" aria-label="Propagation node hash" />
+            <button id="lxmf-prop-btn" type="button" class="btn-secondary">Set</button>
+          </div>
+        </div>
+
+        <div class="browser-workspace">
+          <aside class="nodes-rail">
+            <div class="drawer-section">
+              <form id="lxmf-peer-form" class="chat-peer-form">
+                <input id="lxmf-peer-input" type="text" class="rail-search" placeholder="Peer LXMF hash..." autocomplete="off" />
+                <button type="submit" class="btn-secondary btn-sm">Open</button>
+              </form>
+              <div class="drawer-header">
+                <h2>■ FRIENDS</h2>
+              </div>
+              <ul id="lxmf-friends-list" class="library-list rail-list"></ul>
+            </div>
+            <div class="drawer-section">
+              <div class="drawer-header">
+                <h2>■ CONVERSATIONS</h2>
+              </div>
+              <ul id="lxmf-conversations-list" class="library-list rail-list"></ul>
+            </div>
+            <div class="drawer-section">
+              <div class="drawer-header">
+                <h2>■ LXMF PEERS</h2>
+              </div>
+              <ul id="lxmf-peers-list" class="library-list rail-list"></ul>
+            </div>
+            <div class="drawer-section">
+              <div class="drawer-header">
+                <h2>■ BLOCKED</h2>
+              </div>
+              <ul id="lxmf-blocked-list" class="library-list rail-list"></ul>
+            </div>
+          </aside>
+
+          <div class="browser-viewport chat-viewport">
+            <div class="drawer-header" style="margin-bottom:8px">
+              <div id="chat-header" class="browser-meta" style="margin-bottom:0;flex:1">Select a peer or enter an LXMF hash to start chatting.</div>
+              <div id="chat-peer-actions" style="display:flex;gap:6px;margin-left:8px" hidden>
+                <button id="chat-friend-btn" type="button" class="btn-secondary btn-sm">☆ Friend</button>
+                <button id="chat-block-btn" type="button" class="btn-secondary btn-sm">Block</button>
+                <button id="chat-clear-btn" type="button" class="btn-secondary btn-sm">Clear</button>
+              </div>
+            </div>
+            <div id="chat-messages" class="chat-messages"></div>
+            <form id="chat-send-form" class="controls" style="margin-top:10px;margin-bottom:0">
+              <div class="search-wrap">
+                <input id="chat-msg-input" type="text" placeholder="Type an LXMF message..." autocomplete="off" disabled />
+              </div>
+              <button id="chat-send-btn" type="submit" class="btn-primary" disabled>Send</button>
+            </form>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>
