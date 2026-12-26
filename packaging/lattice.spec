@@ -1,7 +1,15 @@
 # -*- mode: python ; coding: utf-8 -*-
+import sys
 from pathlib import Path
 
 ROOT = Path(SPECPATH).resolve().parent
+
+if sys.platform == "win32":
+    ICON_PATH = str(ROOT / "packaging" / "windows" / "lattice.ico")
+elif sys.platform == "darwin":
+    ICON_PATH = str(ROOT / "packaging" / "macos" / "lattice.icns")
+else:
+    ICON_PATH = str(ROOT / "packaging" / "linux" / "network.reticulum.Lattice.svg")
 
 a = Analysis(
     [str(ROOT / "desktop" / "reticulum_desktop" / "main.py")],
@@ -40,7 +48,7 @@ exe = EXE(
     strip=False,
     upx=True,
     console=False,
-    icon=str(ROOT / "packaging" / "linux" / "network.reticulum.Lattice.svg"),
+    icon=ICON_PATH,
 )
 
 coll = COLLECT(
