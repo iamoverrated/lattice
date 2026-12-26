@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lattice // Reticulum Network Client</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="shell">
+    <header class="window">
+      <div class="titlebar">
+        <span>■ RETICULUM NETWORK SYSTEM // LATTICE v0.1.0</span>
+        <div class="stripes" aria-hidden="true"></div>
+        <a class="sys-link" href="https://github.com/iamoverrated/lattice" target="_blank" rel="noopener noreferrer">GITHUB</a>
+      </div>
+      <div class="hero">
+        <img class="logo" src="assets/network.reticulum.Lattice.svg" alt="Lattice icon" width="88" height="88" />
+        <div class="hero-copy">
+          <h1>LATTICE</h1>
+          <p class="tagline">Standalone Qt 6 / QML client for Reticulum (RNS), NomadNet, and LXMF.</p>
+          <div class="cta-row">
+            <a class="btn btn-primary" href="https://github.com/iamoverrated/lattice/releases/latest/download/lattice-0.1.0.flatpak">Download Flatpak (Linux)</a>
+            <a class="btn" href="https://github.com/iamoverrated/lattice/releases/latest/download/lattice-windows-x64.zip">Windows (x64)</a>
+            <a class="btn" href="https://github.com/iamoverrated/lattice/releases/latest/download/lattice-macos-arm64.tar.gz">macOS (arm64)</a>
+            <a class="btn" href="https://github.com/iamoverrated/lattice/releases">All Releases</a>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <section class="window">
+      <div class="titlebar">
+        <span>□ FEATURES // OVERVIEW</span>
+        <div class="stripes" aria-hidden="true"></div>
+      </div>
+      <div class="grid-4">
+        <article class="card">
+          <h2>01 // NODE DIRECTORY</h2>
+          <p>Live discovery for NomadNet, LXMF delivery, and propagation nodes with stable, non-jumping lists.</p>
+        </article>
+        <article class="card">
+          <h2>02 // MICRON BROWSER</h2>
+          <p>Native QML RichText browser with tabs, bookmarks, forms, dynamic auto-refresh, and automatic link.identify().</p>
+        </article>
+        <article class="card">
+          <h2>03 // RESOURCE FILES</h2>
+          <p>Download files over Reticulum's Resource API with live progress tracking, cancellation, and Save As.</p>
+        </article>
+        <article class="card">
+          <h2>04 // LXMF CHAT</h2>
+          <p>Persistent identity, friends list, block list, propagation nodes, 5-minute timeout, and cancel/retry controls.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="window">
+      <div class="titlebar">
+        <span>□ SCREENSHOTS // YORHA THEME</span>
+        <div class="stripes" aria-hidden="true"></div>
+      </div>
+      <div class="screens">
+        <figure class="screen-card">
+          <img src="assets/directory.png" alt="Lattice Node Directory" loading="lazy" />
+          <figcaption>Node Directory</figcaption>
+        </figure>
+        <figure class="screen-card">
+          <img src="assets/browser.png" alt="Lattice Micron Browser" loading="lazy" />
+          <figcaption>Micron (.mu) Browser</figcaption>
+        </figure>
+        <figure class="screen-card">
+          <img src="assets/chat.png" alt="Lattice LXMF Chat" loading="lazy" />
+          <figcaption>LXMF Messaging</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="window">
+      <div class="titlebar">
+        <span>□ QUICK INSTALL // LINUX, WINDOWS, MACOS, DOCKER</span>
+        <div class="stripes" aria-hidden="true"></div>
+      </div>
+      <div class="install-grid">
+        <div class="install-box">
+          <h3>Linux (Flatpak)</h3>
+          <pre><code>flatpak install --user lattice-0.1.0.flatpak
+flatpak run network.reticulum.Lattice</code></pre>
+        </div>
+        <div class="install-box">
+          <h3>Docker (Headless + Web UI)</h3>
+          <pre><code>docker build -t reticulum-client -f docker/Dockerfile .
+docker run -d --name reticulum-client -p 8000:8000 -v "$(pwd)/docker/data:/data:Z" reticulum-client</code></pre>
+        </div>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <span>MIT License</span>
+      <span><a href="https://github.com/iamoverrated/lattice">github.com/iamoverrated/lattice</a></span>
+    </footer>
+  </div>
+</body>
+</html>

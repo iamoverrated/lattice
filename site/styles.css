@@ -1,0 +1,238 @@
+:root {
+  --bg: #cfc9b0;
+  --grid: rgba(56, 52, 44, 0.06);
+  --surface: #dcd7c2;
+  --surface-alt: #d2ccb4;
+  --border: #38342c;
+  --border-muted: rgba(56, 52, 44, 0.35);
+  --text: #221f19;
+  --muted: #4d483c;
+  --accent: #a83828;
+  --title-bg: #38342c;
+  --title-text: #dcd7c2;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background-color: var(--bg);
+  background-image:
+    linear-gradient(var(--grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 24px 24px;
+  color: var(--text);
+  font-family: var(--sans);
+  line-height: 1.5;
+}
+
+.shell {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 24px 16px 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.window {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: 3px 3px 0 rgba(56, 52, 44, 0.85);
+}
+
+.titlebar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  background: var(--title-bg);
+  color: var(--title-text);
+  font-family: var(--mono);
+  font-size: 0.76rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+.stripes {
+  flex: 1;
+  height: 7px;
+  background: repeating-linear-gradient(
+    to bottom,
+    currentColor 0px,
+    currentColor 1px,
+    transparent 1px,
+    transparent 3px
+  );
+  opacity: 0.35;
+}
+
+.sys-link {
+  color: var(--title-text);
+  text-decoration: none;
+  border: 1px solid currentColor;
+  padding: 1px 8px;
+  font-size: 0.7rem;
+}
+
+.sys-link:hover {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 20px;
+  padding: 24px;
+}
+
+.logo {
+  flex-shrink: 0;
+}
+
+.hero-copy {
+  flex: 1;
+  min-width: 260px;
+}
+
+h1 {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 1.9rem;
+  letter-spacing: 0.16em;
+}
+
+.tagline {
+  margin: 6px 0 16px;
+  color: var(--muted);
+  font-size: 1rem;
+}
+
+.cta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.btn {
+  display: inline-block;
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--text);
+  text-decoration: none;
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+}
+
+.btn:hover {
+  background: var(--border);
+  color: var(--surface);
+}
+
+.btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.btn-primary:hover {
+  background: var(--border);
+  border-color: var(--border);
+}
+
+.grid-4 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+  padding: 16px;
+}
+
+.card {
+  background: var(--surface-alt);
+  border: 1px solid var(--border-muted);
+  padding: 14px;
+}
+
+.card h2 {
+  margin: 0 0 6px;
+  font-family: var(--mono);
+  font-size: 0.82rem;
+  letter-spacing: 0.06em;
+}
+
+.card p {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.screens {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 14px;
+  padding: 16px;
+}
+
+.screen-card {
+  margin: 0;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  padding: 8px;
+}
+
+.screen-card img {
+  width: 100%;
+  height: auto;
+  display: block;
+  border: 1px solid var(--border-muted);
+}
+
+.screen-card figcaption {
+  margin-top: 6px;
+  font-family: var(--mono);
+  font-size: 0.76rem;
+  color: var(--muted);
+  text-align: center;
+}
+
+.install-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 14px;
+  padding: 16px;
+}
+
+.install-box h3 {
+  margin: 0 0 8px;
+  font-family: var(--mono);
+  font-size: 0.84rem;
+}
+
+pre {
+  margin: 0;
+  padding: 12px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  overflow-x: auto;
+  font-family: var(--mono);
+  font-size: 0.78rem;
+}
+
+.footer {
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--mono);
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+
+.footer a {
+  color: var(--text);
+}
