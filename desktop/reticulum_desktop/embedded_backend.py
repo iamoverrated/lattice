@@ -91,6 +91,8 @@ class EmbeddedBackend:
             host="127.0.0.1",
             port=self.port,
             log_level="warning",
+            # uvicorn's default log config needs sys.stdout, which is None in windowed builds.
+            log_config=None,
         )
         server = uvicorn.Server(config)
         self._server = server

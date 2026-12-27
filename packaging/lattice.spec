@@ -2,6 +2,8 @@
 import sys
 from pathlib import Path
 
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules
+
 ROOT = Path(SPECPATH).resolve().parent
 
 if sys.platform == "win32":
@@ -16,8 +18,10 @@ a = Analysis(
     pathex=[str(ROOT / "desktop"), str(ROOT / "backend")],
     binaries=[],
     datas=[
-        (str(ROOT / "desktop" / "reticulum_desktop" / "qml"), "reticulum_desktop/qml"),
+        (str(ROOT / "desktop" / "reticulum_desktop" / "qml"), "qml"),
         (str(ROOT / "packaging" / "linux" / "network.reticulum.Lattice.svg"), "packaging/linux"),
+        # RNS globs its Interfaces directory for *.py at runtime, so the files must exist on disk.
+        *collect_data_files("RNS.Interfaces", include_py_files=True),
     ],
     hiddenimports=[
         "uvicorn.logging",
@@ -27,6 +31,7 @@ a = Analysis(
         "uvicorn.lifespan.on",
         "RNS",
         "LXMF",
+        *collect_submodules("RNS.Interfaces"),
     ],
     hookspath=[],
     hooksconfig={},
