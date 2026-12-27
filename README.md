@@ -22,7 +22,7 @@ A standalone Qt 6 / QML desktop client for Reticulum (RNS), NomadNet, and LXMF, 
 
 ### Flatpak (Linux / Fedora KDE)
 ```bash
-flatpak install --user lattice-0.1.0.flatpak
+flatpak install --user lattice-0.1.1.flatpak
 flatpak run network.reticulum.Lattice
 ```
 

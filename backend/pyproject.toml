@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "reticulum-client-backend"
-version = "0.1.0"
+version = "0.1.1"
 description = "Headless Reticulum (RNS) client backend with FastAPI, WebSockets, and SQLite."
 requires-python = ">=3.12"
 dependencies = [

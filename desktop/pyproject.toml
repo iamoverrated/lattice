@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "reticulum-client-desktop"
-version = "0.1.0"
+version = "0.1.1"
 description = "Standalone cross-platform PySide6 + QML desktop client for Modern Reticulum (RNS)."
 requires-python = ">=3.12"
 dependencies = [
