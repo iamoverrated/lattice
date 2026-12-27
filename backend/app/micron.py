@@ -13,7 +13,9 @@ _FILE_EXT_RE = re.compile(
     r"\.(?:png|jpe?g|gif|webp|svg|mp3|ogg|opus|wav|flac|mp4|webm|pdf|zip|tar|gz|xz|bz2|7z|bin|iso|apk|deb|rpm)$",
     re.IGNORECASE,
 )
-_INLINE_FMT_RE = re.compile(r"`(?:[!*_fba]|F[0-9a-fA-F]{3}|B[0-9a-fA-F]{3}|`)")
+_INLINE_FMT_RE = re.compile(
+    r"`(?:[!*_fba]|FT[0-9a-fA-F]{6}|BT[0-9a-fA-F]{6}|F[0-9a-fA-F]{6}|B[0-9a-fA-F]{6}|F[0-9a-fA-F]{3}|B[0-9a-fA-F]{3}|`)"
+)
 _REFRESH_RE = re.compile(r"`\{([^}]*)\}")
 
 
@@ -248,15 +250,25 @@ def _render_inline(line: str, state: _InlineState, current_node: str | None) -> 
             flush_buf()
             state.bg = None
             i += 2
-        elif nxt in ("F", "B") and i + 5 <= n:
-            color = _expand_color(line[i + 2 : i + 5])
+        elif nxt in ("F", "B"):
+            color = None
+            step = 0
+            if i + 9 <= n and line[i + 2] == "T":
+                color = _expand_color(line[i + 3 : i + 9])
+                step = 9
+            if color is None and i + 8 <= n:
+                color = _expand_color(line[i + 2 : i + 8])
+                step = 8
+            if color is None and i + 5 <= n:
+                color = _expand_color(line[i + 2 : i + 5])
+                step = 5
             if color:
                 flush_buf()
                 if nxt == "F":
                     state.fg = color
                 else:
                     state.bg = color
-                i += 5
+                i += step
             else:
                 buf.append(ch)
                 i += 1
@@ -549,15 +561,25 @@ def _parse_inline_runs(
             flush_buf()
             state.bg = None
             i += 2
-        elif nxt in ("F", "B") and i + 5 <= n:
-            color = _expand_color(line[i + 2 : i + 5])
+        elif nxt in ("F", "B"):
+            color = None
+            step = 0
+            if i + 9 <= n and line[i + 2] == "T":
+                color = _expand_color(line[i + 3 : i + 9])
+                step = 9
+            if color is None and i + 8 <= n:
+                color = _expand_color(line[i + 2 : i + 8])
+                step = 8
+            if color is None and i + 5 <= n:
+                color = _expand_color(line[i + 2 : i + 5])
+                step = 5
             if color:
                 flush_buf()
                 if nxt == "F":
                     state.fg = color
                 else:
                     state.bg = color
-                i += 5
+                i += step
             else:
                 buf.append(ch)
                 i += 1

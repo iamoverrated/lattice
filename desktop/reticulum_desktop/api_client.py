@@ -101,10 +101,16 @@ class NodeFilterProxyModel(QSortFilterProxyModel):
 
     filterTextChanged = Signal()
 
-    def __init__(self, source: NodeListModel, parent: QObject | None = None) -> None:
+    def __init__(
+        self,
+        source: NodeListModel,
+        aspect_filter: str = "",
+        parent: QObject | None = None,
+    ) -> None:
         super().__init__(parent)
         self.setSourceModel(source)
         self._filter_text = ""
+        self._aspect_filter = aspect_filter
 
     @Property(str, notify=filterTextChanged)
     def filterText(self) -> str:
@@ -119,12 +125,16 @@ class NodeFilterProxyModel(QSortFilterProxyModel):
             self.filterTextChanged.emit()
 
     def filterAcceptsRow(self, source_row: int, source_parent: QModelIndex) -> bool:
-        if not self._filter_text:
-            return True
         src = self.sourceModel()
         if src is None:
             return True
         idx = src.index(source_row, 0, source_parent)
+        if self._aspect_filter:
+            aspect = str(src.data(idx, NodeListModel.AspectRole) or "")
+            if aspect != self._aspect_filter:
+                return False
+        if not self._filter_text:
+            return True
         name = str(src.data(idx, NodeListModel.DisplayNameRole) or "").lower()
         h = str(src.data(idx, NodeListModel.HashRole) or "").lower()
         return self._filter_text in name or self._filter_text in h
@@ -163,8 +173,8 @@ class BackendClient(QObject):
         self._ws_connected: bool = False
         self._nodes: list[dict[str, Any]] = []
         self._node_model = NodeListModel(self)
-        self._directory_proxy = NodeFilterProxyModel(self._node_model, self)
-        self._rail_proxy = NodeFilterProxyModel(self._node_model, self)
+        self._directory_proxy = NodeFilterProxyModel(self._node_model, "nomadnetwork.node", self)
+        self._rail_proxy = NodeFilterProxyModel(self._node_model, "nomadnetwork.node", self)
         self._bookmarks: list[dict[str, Any]] = []
         self._downloads: list[dict[str, Any]] = []
         self._lxmf_address: str = ""
