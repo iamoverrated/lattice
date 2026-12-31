@@ -140,11 +140,13 @@ RetroWindow {
         }
 
         contentItem: ColumnLayout {
+            width: nodeHostDialog.availableWidth
             spacing: 10
 
             RetroCheckBox {
                 id: hostEnabledCheck
                 theme: netRoot.theme
+                Layout.fillWidth: true
                 text: "Enable Personal NomadNet Node (serve .mu pages & files directly from Lattice)"
             }
 
@@ -152,21 +154,21 @@ RetroWindow {
                 Layout.fillWidth: true
                 spacing: 8
                 Text { text: "Node Name:"; Layout.preferredWidth: 110; color: netRoot.theme.text; font.family: netRoot.theme.monoFont; font.pixelSize: 11 }
-                RetroTextField { id: hostNameInput; theme: netRoot.theme; Layout.fillWidth: true; font.pixelSize: 11 }
+                RetroTextField { id: hostNameInput; theme: netRoot.theme; Layout.fillWidth: true; Layout.preferredWidth: 0; Layout.minimumWidth: 0; font.pixelSize: 11 }
             }
 
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 8
                 Text { text: "Pages (.mu):"; Layout.preferredWidth: 110; color: netRoot.theme.text; font.family: netRoot.theme.monoFont; font.pixelSize: 11 }
-                RetroTextField { id: hostPagesInput; theme: netRoot.theme; Layout.fillWidth: true; font.pixelSize: 11 }
+                RetroTextField { id: hostPagesInput; theme: netRoot.theme; Layout.fillWidth: true; Layout.preferredWidth: 0; Layout.minimumWidth: 0; font.pixelSize: 11 }
             }
 
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 8
                 Text { text: "Files Dir:"; Layout.preferredWidth: 110; color: netRoot.theme.text; font.family: netRoot.theme.monoFont; font.pixelSize: 11 }
-                RetroTextField { id: hostFilesInput; theme: netRoot.theme; Layout.fillWidth: true; font.pixelSize: 11 }
+                RetroTextField { id: hostFilesInput; theme: netRoot.theme; Layout.fillWidth: true; Layout.preferredWidth: 0; Layout.minimumWidth: 0; font.pixelSize: 11 }
             }
 
             Rectangle {
@@ -199,6 +201,26 @@ RetroWindow {
                         font.family: netRoot.theme.monoFont
                         font.pixelSize: 11
                     }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        RetroButton {
+                            theme: netRoot.theme
+                            compact: true
+                            enabled: !!((backend.nodeHostStatus && backend.nodeHostStatus.destination_hash))
+                            text: "COPY HASH"
+                            onClicked: backend.copyToClipboard(backend.nodeHostStatus.destination_hash)
+                        }
+                        RetroButton {
+                            theme: netRoot.theme
+                            compact: true
+                            enabled: !!((backend.nodeHostStatus && backend.nodeHostStatus.running))
+                            text: "ANNOUNCE NOW"
+                            onClicked: backend.announceNodeHost()
+                        }
+                        Item { Layout.fillWidth: true }
+                    }
                 }
             }
 
@@ -207,20 +229,6 @@ RetroWindow {
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 8
-                RetroButton {
-                    theme: netRoot.theme
-                    compact: true
-                    enabled: !!((backend.nodeHostStatus && backend.nodeHostStatus.destination_hash))
-                    text: "COPY HASH"
-                    onClicked: backend.copyToClipboard(backend.nodeHostStatus.destination_hash)
-                }
-                RetroButton {
-                    theme: netRoot.theme
-                    compact: true
-                    enabled: !!((backend.nodeHostStatus && backend.nodeHostStatus.running))
-                    text: "ANNOUNCE NOW"
-                    onClicked: backend.announceNodeHost()
-                }
                 Item { Layout.fillWidth: true }
                 RetroButton { theme: netRoot.theme; text: "CLOSE"; onClicked: nodeHostDialog.close() }
                 RetroButton {
@@ -571,6 +579,37 @@ RetroWindow {
                 text: (backend.rnsDiagnostics && backend.rnsDiagnostics.diagnostic_hint) || "Loading Reticulum diagnostics..."
                 color: (backend.rnsDiagnostics && backend.rnsDiagnostics.error) ? netRoot.theme.err : netRoot.theme.text
                 font.pixelSize: 11
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                readonly property var hostSt: backend.nodeHostStatus || ({})
+
+                Text {
+                    text: "PERSONAL NODE: " + (parent.hostSt.running ? "RUNNING" : "STOPPED")
+                    color: parent.hostSt.running ? netRoot.theme.ok : netRoot.theme.textMuted
+                    font.family: netRoot.theme.monoFont
+                    font.pixelSize: 10
+                    font.bold: true
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    elide: Text.ElideMiddle
+                    text: "NODE HASH: " + (parent.hostSt.destination_hash || "(enable in Node Host to generate)")
+                    color: parent.hostSt.destination_hash ? netRoot.theme.text : netRoot.theme.textMuted
+                    font.family: netRoot.theme.monoFont
+                    font.pixelSize: 10
+                }
+
+                RetroButton {
+                    theme: netRoot.theme
+                    compact: true
+                    enabled: !!((backend.nodeHostStatus && backend.nodeHostStatus.destination_hash))
+                    text: "COPY HASH"
+                    onClicked: backend.copyToClipboard(backend.nodeHostStatus.destination_hash)
+                }
             }
 
             Text {

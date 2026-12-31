@@ -33,6 +33,7 @@ CheckBox {
         text: cb.text
         font: cb.font
         color: cb.theme.text
+        wrapMode: Text.WordWrap
         verticalAlignment: Text.AlignVCenter
         leftPadding: cb.indicator.width + cb.spacing
     }
