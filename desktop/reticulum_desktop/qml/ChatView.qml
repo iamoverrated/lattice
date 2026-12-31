@@ -1,34 +1,29 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Dialogs
 import QtQuick.Layouts
 
-Rectangle {
+RetroWindow {
     id: chatRoot
-    required property var theme
+    title: "□ LXMF MESSAGING // COMMUNITY LAYER"
 
-    color: theme.surface
-    border.color: theme.border
-    border.width: 1
+    property string pendingAttachmentUrl: ""
+    property string pendingAttachmentName: ""
 
-    ColumnLayout {
-        anchors.fill: parent
-        spacing: 0
+    IdentityDialog {
+        id: identityDialog
+        theme: chatRoot.theme
+    }
 
-        Rectangle {
-            Layout.fillWidth: true
-            height: 26
-            color: theme.titleBg
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
-                anchors.left: parent.left
-                anchors.leftMargin: 10
-                text: "□ LXMF MESSAGING // COMMUNITY LAYER"
-                color: theme.titleText
-                font.family: theme.monoFont
-                font.pixelSize: 11
-                font.bold: true
-            }
+    FileDialog {
+        id: attachDialog
+        fileMode: FileDialog.OpenFile
+        onAccepted: {
+            chatRoot.pendingAttachmentUrl = String(selectedFile)
+            var parts = chatRoot.pendingAttachmentUrl.split("/")
+            chatRoot.pendingAttachmentName = parts[parts.length - 1] || "attachment"
         }
+    }
 
         // Own LXMF Address + Propagation Node Bar
         RowLayout {
@@ -53,41 +48,52 @@ Rectangle {
                 font.pixelSize: 11
             }
 
-            Button {
-                text: "Copy"
-                font.family: theme.monoFont
-                font.pixelSize: 10
+            RetroButton {
+                theme: chatRoot.theme
+                compact: true
+                text: "ID / QR"
+                onClicked: identityDialog.open()
+            }
+
+            RetroButton {
+                theme: chatRoot.theme
+                compact: true
+                text: "COPY"
                 onClicked: backend.copyToClipboard(backend.lxmfAddress)
             }
 
-            Button {
-                text: "Announce"
-                font.family: theme.monoFont
-                font.pixelSize: 10
+            RetroButton {
+                theme: chatRoot.theme
+                compact: true
+                text: "ANNOUNCE"
                 onClicked: backend.announceLxmf()
             }
 
-            TextField {
+            RetroTextField {
                 id: propField
-                Layout.preferredWidth: 210
+                theme: chatRoot.theme
+                mutedBorder: true
+                Layout.preferredWidth: 190
                 text: backend.propagationNode
                 placeholderText: "Propagation node hash (optional)"
-                font.family: theme.monoFont
                 font.pixelSize: 10
-                color: theme.text
-                background: Rectangle {
-                    color: theme.surfaceAlt
-                    border.color: theme.borderMuted
-                    border.width: 1
-                }
                 onAccepted: backend.setPropagationNode(text)
             }
 
-            Button {
-                text: "Set Prop"
-                font.family: theme.monoFont
-                font.pixelSize: 10
+            RetroButton {
+                theme: chatRoot.theme
+                compact: true
+                text: "SET PROP"
                 onClicked: backend.setPropagationNode(propField.text)
+            }
+
+            RetroButton {
+                theme: chatRoot.theme
+                variant: "primary"
+                compact: true
+                enabled: backend.propagationNode !== ""
+                text: "SYNC PROP"
+                onClicked: backend.syncPropagationNode()
             }
         }
 
@@ -115,18 +121,13 @@ Rectangle {
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: 4
-                        TextField {
+                        RetroTextField {
                             id: newPeerField
+                            theme: chatRoot.theme
+                            mutedBorder: true
                             Layout.fillWidth: true
                             placeholderText: "Peer LXMF hash..."
-                            font.family: theme.monoFont
                             font.pixelSize: 11
-                            color: theme.text
-                            background: Rectangle {
-                                color: theme.surface
-                                border.color: theme.borderMuted
-                                border.width: 1
-                            }
                             onAccepted: {
                                 if (text.trim()) {
                                     backend.openConversation(text.trim())
@@ -134,10 +135,10 @@ Rectangle {
                                 }
                             }
                         }
-                        Button {
-                            text: "Open"
-                            font.family: theme.monoFont
-                            font.pixelSize: 10
+                        RetroButton {
+                            theme: chatRoot.theme
+                            compact: true
+                            text: "OPEN"
                             onClicked: {
                                 if (newPeerField.text.trim()) {
                                     backend.openConversation(newPeerField.text.trim())
@@ -163,30 +164,19 @@ Rectangle {
                         delegate: RowLayout {
                             width: ListView.view.width
                             height: 24
-                            Button {
+                            RetroButton {
+                                theme: chatRoot.theme
+                                variant: "ghost"
+                                compact: true
                                 Layout.fillWidth: true
                                 text: "★ " + (modelData.alias || modelData.peer_hash.slice(0, 12))
-                                flat: true
-                                font.pixelSize: 12
-                                contentItem: Text {
-                                    text: parent.text
-                                    color: theme.text
-                                    font: parent.font
-                                    elide: Text.ElideRight
-                                    verticalAlignment: Text.AlignVCenter
-                                }
                                 onClicked: backend.openConversation(modelData.peer_hash)
                             }
-                            Button {
+                            RetroButton {
+                                theme: chatRoot.theme
+                                variant: "ghost"
+                                compact: true
                                 text: "×"
-                                flat: true
-                                contentItem: Text {
-                                    text: parent.text
-                                    color: theme.textMuted
-                                    font: parent.font
-                                    horizontalAlignment: Text.AlignHCenter
-                                    verticalAlignment: Text.AlignVCenter
-                                }
                                 onClicked: backend.removeFriend(modelData.peer_hash)
                             }
                         }
@@ -207,18 +197,12 @@ Rectangle {
                         Layout.preferredHeight: 110
                         clip: true
                         model: backend.conversations
-                        delegate: Button {
+                        delegate: RetroButton {
+                            theme: chatRoot.theme
+                            variant: "ghost"
+                            compact: true
                             width: ListView.view.width
                             text: (modelData.display_name || modelData.peer_hash.slice(0, 12)) + " (" + modelData.message_count + ")"
-                            flat: true
-                            font.pixelSize: 12
-                            contentItem: Text {
-                                text: parent.text
-                                color: theme.text
-                                font: parent.font
-                                elide: Text.ElideRight
-                                verticalAlignment: Text.AlignVCenter
-                            }
                             onClicked: backend.openConversation(modelData.peer_hash)
                         }
                     }
@@ -238,18 +222,12 @@ Rectangle {
                         Layout.fillHeight: true
                         clip: true
                         model: backend.lxmfPeers
-                        delegate: Button {
+                        delegate: RetroButton {
+                            theme: chatRoot.theme
+                            variant: "ghost"
+                            compact: true
                             width: ListView.view.width
                             text: modelData.display_name || modelData.destination_hash.slice(0, 14)
-                            flat: true
-                            font.pixelSize: 12
-                            contentItem: Text {
-                                text: parent.text
-                                color: theme.text
-                                font: parent.font
-                                elide: Text.ElideRight
-                                verticalAlignment: Text.AlignVCenter
-                            }
                             onClicked: backend.openConversation(modelData.destination_hash)
                         }
                     }
@@ -279,10 +257,10 @@ Rectangle {
                                 font.family: theme.monoFont
                                 font.pixelSize: 10
                             }
-                            Button {
-                                text: "Unblock"
-                                flat: true
-                                font.pixelSize: 10
+                            RetroButton {
+                                theme: chatRoot.theme
+                                compact: true
+                                text: "UNBLOCK"
                                 onClicked: backend.unblockPeer(modelData.peer_hash)
                             }
                         }
@@ -317,27 +295,37 @@ Rectangle {
                             font.bold: true
                         }
 
-                        Button {
-                            visible: backend.activePeer !== ""
-                            text: "★ Friend"
+                        Text {
+                            visible: backend.activePeer !== "" && ((backend.peerStampCost && backend.peerStampCost.stamp_cost) || 0) > 0
+                            text: "STAMP: " + ((backend.peerStampCost && backend.peerStampCost.stamp_cost) || 0)
+                            color: theme.warn
                             font.family: theme.monoFont
                             font.pixelSize: 10
+                            font.bold: true
+                        }
+
+                        RetroButton {
+                            theme: chatRoot.theme
+                            compact: true
+                            visible: backend.activePeer !== ""
+                            text: "★ FRIEND"
                             onClicked: backend.addFriend(backend.activePeer, "")
                         }
 
-                        Button {
+                        RetroButton {
+                            theme: chatRoot.theme
+                            variant: "danger"
+                            compact: true
                             visible: backend.activePeer !== ""
-                            text: "Block"
-                            font.family: theme.monoFont
-                            font.pixelSize: 10
+                            text: "BLOCK"
                             onClicked: backend.blockPeer(backend.activePeer)
                         }
 
-                        Button {
+                        RetroButton {
+                            theme: chatRoot.theme
+                            compact: true
                             visible: backend.activePeer !== ""
-                            text: "Clear"
-                            font.family: theme.monoFont
-                            font.pixelSize: 10
+                            text: "CLEAR"
                             onClicked: backend.clearConversation(backend.activePeer)
                         }
                     }
@@ -366,31 +354,40 @@ Rectangle {
                                     spacing: 6
                                     Text {
                                         Layout.fillWidth: true
-                                        text: modelData.direction === "out"
-                                            ? ("YOU [" + (modelData.status === "timeout" ? "timed out after 5m" : (modelData.status || "")) + "]")
-                                            : "PEER"
-                                        color: (modelData.status === "timeout" || modelData.status === "failed") ? theme.err : theme.textMuted
+                                        text: {
+                                            var mode = modelData.delivery_mode ? (" • " + modelData.delivery_mode.toUpperCase()) : ""
+                                            var stamp = (modelData.stamp_cost && modelData.stamp_cost > 0) ? (" • STAMP:" + modelData.stamp_cost) : ""
+                                            if (modelData.direction === "out") {
+                                                var st = modelData.status === "timeout" ? "timed out after 5m" : (modelData.status || "")
+                                                return "YOU [" + st + mode + stamp + "]"
+                                            }
+                                            return "PEER" + mode + stamp
+                                        }
+                                        color: (modelData.status === "timeout" || modelData.status === "failed") ? theme.err : (modelData.status === "delivered" ? theme.ok : theme.textMuted)
                                         font.family: theme.monoFont
                                         font.pixelSize: 9
                                         font.bold: true
                                     }
-                                    Button {
+                                    RetroButton {
+                                        theme: chatRoot.theme
+                                        variant: "danger"
+                                        compact: true
                                         visible: modelData.direction === "out" && modelData.status === "sending"
-                                        text: "Cancel"
-                                        flat: true
-                                        font.pixelSize: 9
+                                        text: "CANCEL"
                                         onClicked: backend.cancelLxmfMessage(modelData.id)
                                     }
-                                    Button {
+                                    RetroButton {
+                                        theme: chatRoot.theme
+                                        variant: "primary"
+                                        compact: true
                                         visible: modelData.direction === "out" && (modelData.status === "failed" || modelData.status === "timeout" || modelData.status === "cancelled")
-                                        text: "Retry"
-                                        flat: true
-                                        font.pixelSize: 9
+                                        text: "RETRY"
                                         onClicked: backend.retryLxmfMessage(modelData.id)
                                     }
                                 }
 
                                 Text {
+                                    visible: (modelData.content || "") !== ""
                                     Layout.fillWidth: true
                                     wrapMode: Text.Wrap
                                     text: modelData.content || ""
@@ -398,6 +395,64 @@ Rectangle {
                                     font.family: theme.monoFont
                                     font.pixelSize: 12
                                 }
+
+                                Repeater {
+                                    model: modelData.attachments || []
+                                    delegate: ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 4
+
+                                        Image {
+                                            visible: modelData.kind === "image"
+                                            source: modelData.kind === "image" ? (backend.serverUrl + modelData.url) : ""
+                                            fillMode: Image.PreserveAspectFit
+                                            Layout.maximumWidth: 280
+                                            Layout.maximumHeight: 180
+                                            asynchronous: true
+                                        }
+
+                                        RowLayout {
+                                            spacing: 6
+                                            Text {
+                                                text: "[" + (modelData.kind || "file").toUpperCase() + "] " + (modelData.name || "attachment")
+                                                color: chatRoot.theme.textMuted
+                                                font.family: chatRoot.theme.monoFont
+                                                font.pixelSize: 10
+                                            }
+                                            RetroButton {
+                                                theme: chatRoot.theme
+                                                compact: true
+                                                text: "OPEN"
+                                                onClicked: backend.openAttachmentUrl(modelData.url)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    RowLayout {
+                        visible: chatRoot.pendingAttachmentUrl !== ""
+                        Layout.fillWidth: true
+                        spacing: 6
+                        Text {
+                            Layout.fillWidth: true
+                            text: "ATTACHED: " + chatRoot.pendingAttachmentName
+                            elide: Text.ElideMiddle
+                            color: chatRoot.theme.accent
+                            font.family: chatRoot.theme.monoFont
+                            font.pixelSize: 10
+                            font.bold: true
+                        }
+                        RetroButton {
+                            theme: chatRoot.theme
+                            variant: "danger"
+                            compact: true
+                            text: "×"
+                            onClicked: {
+                                chatRoot.pendingAttachmentUrl = ""
+                                chatRoot.pendingAttachmentName = ""
                             }
                         }
                     }
@@ -407,34 +462,38 @@ Rectangle {
                         spacing: 6
                         enabled: backend.activePeer !== ""
 
-                        TextField {
+                        RetroButton {
+                            theme: chatRoot.theme
+                            compact: true
+                            text: "+ ATTACH"
+                            onClicked: attachDialog.open()
+                        }
+
+                        RetroTextField {
                             id: msgInput
+                            theme: chatRoot.theme
                             Layout.fillWidth: true
                             placeholderText: "Type an LXMF message..."
-                            font.family: theme.monoFont
-                            font.pixelSize: 12
-                            color: theme.text
-                            background: Rectangle {
-                                color: theme.surfaceAlt
-                                border.color: theme.border
-                                border.width: 1
-                            }
                             onAccepted: {
-                                if (text.trim()) {
-                                    backend.sendLxmfMessage(backend.activePeer, text)
+                                if (text.trim() || chatRoot.pendingAttachmentUrl !== "") {
+                                    backend.sendLxmfMessageWithAttachment(backend.activePeer, text, chatRoot.pendingAttachmentUrl)
                                     text = ""
+                                    chatRoot.pendingAttachmentUrl = ""
+                                    chatRoot.pendingAttachmentName = ""
                                 }
                             }
                         }
 
-                        Button {
-                            text: "Send"
-                            font.family: theme.monoFont
-                            font.pixelSize: 11
+                        RetroButton {
+                            theme: chatRoot.theme
+                            variant: "primary"
+                            text: "SEND"
                             onClicked: {
-                                if (msgInput.text.trim()) {
-                                    backend.sendLxmfMessage(backend.activePeer, msgInput.text)
+                                if (msgInput.text.trim() || chatRoot.pendingAttachmentUrl !== "") {
+                                    backend.sendLxmfMessageWithAttachment(backend.activePeer, msgInput.text, chatRoot.pendingAttachmentUrl)
                                     msgInput.text = ""
+                                    chatRoot.pendingAttachmentUrl = ""
+                                    chatRoot.pendingAttachmentName = ""
                                 }
                             }
                         }
@@ -442,5 +501,4 @@ Rectangle {
                 }
             }
         }
-    }
 }

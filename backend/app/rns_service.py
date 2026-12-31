@@ -10,6 +10,8 @@ import time
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
+from app.rns_config import diagnose_rns_error, resolve_rns_config_path
+
 logger = logging.getLogger(__name__)
 
 _HEX_HASH_RE = re.compile(r"^[0-9a-fA-F]{32}$")
@@ -552,3 +554,104 @@ class RNSService:
             cancel_event,
             timeout,
         )
+
+    def get_diagnostics(
+        self, node_lookup: dict[str, dict[str, Any]] | None = None
+    ) -> dict[str, Any]:
+        """Collect live Reticulum interface traffic, rnsd mode, links, and path table."""
+        config_path = str(resolve_rns_config_path(self.config_dir))
+        shared_instance = False
+        transport_enabled = False
+        interfaces: list[dict[str, Any]] = []
+        paths: list[dict[str, Any]] = []
+        links: list[dict[str, Any]] = []
+        local_clients = 0
+
+        if self.connected:
+            try:
+                import RNS  # type: ignore[import-not-found]
+
+                shared_instance = bool(
+                    getattr(self.reticulum, "is_connected_to_shared_instance", False)
+                    or getattr(RNS.Transport, "interface_to_shared_instance", None)
+                    is not None
+                )
+                transport_enabled = bool(RNS.Reticulum.transport_enabled())
+                local_clients = len(
+                    getattr(RNS.Transport, "local_client_interfaces", []) or []
+                )
+
+                for iface in list(getattr(RNS.Transport, "interfaces", []) or []):
+                    rxb = int(getattr(iface, "rxb", 0) or 0)
+                    txb = int(getattr(iface, "txb", 0) or 0)
+                    bitrate = int(getattr(iface, "bitrate", 0) or 0)
+                    interfaces.append({
+                        "name": str(getattr(iface, "name", "Interface")),
+                        "type": type(iface).__name__,
+                        "online": bool(getattr(iface, "online", False)),
+                        "rxb": rxb,
+                        "txb": txb,
+                        "bitrate": bitrate,
+                        "mode": str(getattr(iface, "mode", "")),
+                    })
+
+                known = node_lookup or {}
+                raw_table = dict(getattr(RNS.Transport, "path_table", {}) or {})
+                for dest_bytes, entry in raw_table.items():
+                    dest_hex = (
+                        dest_bytes.hex()
+                        if isinstance(dest_bytes, (bytes, bytearray))
+                        else str(dest_bytes)
+                    ).lower()
+                    hops = 0
+                    next_hop = ""
+                    iface_name = ""
+                    expires = 0.0
+                    if isinstance(entry, (list, tuple)):
+                        if len(entry) > 1 and isinstance(entry[1], (bytes, bytearray)):
+                            next_hop = entry[1].hex()
+                        if len(entry) > 2:
+                            hops = int(entry[2] or 0)
+                        if len(entry) > 3:
+                            expires = float(entry[3] or 0.0)
+                        if len(entry) > 5 and entry[5] is not None:
+                            iface_name = str(getattr(entry[5], "name", entry[5]))
+
+                    node_info = known.get(dest_hex, {})
+                    paths.append({
+                        "destination_hash": dest_hex,
+                        "display_name": node_info.get("display_name") or "",
+                        "aspect": node_info.get("aspect") or "",
+                        "hops": hops,
+                        "is_direct": hops <= 1,
+                        "interface": iface_name,
+                        "next_hop": next_hop,
+                        "expires": expires,
+                    })
+                paths.sort(key=lambda p: (p["hops"], p["destination_hash"]))
+
+                with self._links_lock:
+                    for dest_hex, link in self._links.items():
+                        rtt = getattr(link, "rtt", None)
+                        links.append({
+                            "destination_hash": dest_hex,
+                            "status": str(getattr(link, "status", "")),
+                            "rtt_ms": round(float(rtt) * 1000.0, 1) if rtt else None,
+                        })
+            except Exception as exc:
+                logger.debug("Diagnostics collection error: %s", exc)
+
+        mode = "shared_rnsd" if shared_instance else ("standalone" if self.connected else "offline")
+        return {
+            "connected": self.connected,
+            "mode": mode,
+            "shared_instance": shared_instance,
+            "transport_enabled": transport_enabled,
+            "local_clients": local_clients,
+            "config_path": config_path,
+            "error": self.error,
+            "diagnostic_hint": diagnose_rns_error(self.error, shared_instance, self.connected),
+            "interfaces": interfaces,
+            "paths": paths,
+            "links": links,
+        }

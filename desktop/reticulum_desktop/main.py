@@ -7,27 +7,32 @@ import sys
 from pathlib import Path
 
 from PySide6.QtCore import QStandardPaths
-from PySide6.QtGui import QGuiApplication, QIcon
+from PySide6.QtGui import QAction, QIcon
 from PySide6.QtQml import QQmlApplicationEngine
+from PySide6.QtQuickControls2 import QQuickStyle
+from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from reticulum_desktop.api_client import BackendClient
 from reticulum_desktop.embedded_backend import EmbeddedBackend
 
 
 def main() -> int:
-    app = QGuiApplication(sys.argv)
+    QQuickStyle.setStyle("Basic")
+    app = QApplication(sys.argv)
     app.setOrganizationName("ReticulumClient")
     app.setApplicationName("Lattice")
     app.setApplicationDisplayName("Lattice")
     app.setDesktopFileName("network.reticulum.Lattice")
 
+    app_icon = QIcon()
     icon_candidates = [
         Path(__file__).resolve().parents[2] / "packaging" / "linux" / "network.reticulum.Lattice.svg",
         Path.home() / ".local" / "share" / "icons" / "hicolor" / "scalable" / "apps" / "network.reticulum.Lattice.svg",
     ]
     for icon_path in icon_candidates:
         if icon_path.is_file():
-            app.setWindowIcon(QIcon(str(icon_path)))
+            app_icon = QIcon(str(icon_path))
+            app.setWindowIcon(app_icon)
             break
 
     embedded: EmbeddedBackend | None = None
@@ -56,6 +61,63 @@ def main() -> int:
         if embedded is not None:
             embedded.stop()
         return 1
+
+    root_window = engine.rootObjects()[0]
+
+    if QSystemTrayIcon.isSystemTrayAvailable():
+        app.setQuitOnLastWindowClosed(not client.minimizeToTray)
+        client.minimizeToTrayChanged.connect(
+            lambda: app.setQuitOnLastWindowClosed(not client.minimizeToTray)
+        )
+        tray = QSystemTrayIcon(app_icon, app)
+        tray.setToolTip("Lattice // Reticulum Client")
+
+        menu = QMenu()
+        toggle_action = QAction("Show / Hide Lattice", menu)
+        clear_action = QAction("Clear Unread", menu)
+        quit_action = QAction("Quit", menu)
+
+        def toggle_window() -> None:
+            if root_window.isVisible():
+                root_window.hide()
+            else:
+                root_window.show()
+                root_window.raise_()
+                root_window.requestActivate()
+                client.clearUnread()
+
+        toggle_action.triggered.connect(toggle_window)
+        clear_action.triggered.connect(client.clearUnread)
+        quit_action.triggered.connect(app.quit)
+
+        menu.addAction(toggle_action)
+        menu.addAction(clear_action)
+        menu.addSeparator()
+        menu.addAction(quit_action)
+        tray.setContextMenu(menu)
+
+        def on_tray_activated(reason: QSystemTrayIcon.ActivationReason) -> None:
+            if reason == QSystemTrayIcon.ActivationReason.Trigger:
+                toggle_window()
+
+        tray.activated.connect(on_tray_activated)
+
+        def on_unread_changed() -> None:
+            n = client.unreadCount
+            tray.setToolTip(f"Lattice ({n} unread)" if n > 0 else "Lattice // Reticulum Client")
+
+        def on_inbound_notify(peer_hash: str, preview: str) -> None:
+            if client.notificationsEnabled and (not root_window.isVisible() or not root_window.isActive()):
+                tray.showMessage(
+                    f"LXMF from {peer_hash[:12]}",
+                    preview,
+                    QSystemTrayIcon.MessageIcon.Information,
+                    4000,
+                )
+
+        client.unreadCountChanged.connect(on_unread_changed)
+        client.inboundMessageNotification.connect(on_inbound_notify)
+        tray.show()
 
     client.connectAll()
     return app.exec()

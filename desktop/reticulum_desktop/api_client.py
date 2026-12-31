@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 from pathlib import Path
 from typing import Any
@@ -158,6 +159,19 @@ class BackendClient(QObject):
     propagationChanged = Signal()
     settingsLoaded = Signal("QVariantMap")
     settingsSaved = Signal(bool)
+    rnsDiagnosticsChanged = Signal()
+    rnsInterfacesConfigChanged = Signal()
+    interfaceConfigSaved = Signal(bool)
+    unreadCountChanged = Signal()
+    inboundMessageNotification = Signal(str, str)
+    peerStampCostChanged = Signal()
+    identityShareChanged = Signal()
+    identityExported = Signal(str)
+    identityImported = Signal(str)
+    minimizeToTrayChanged = Signal()
+    notificationsEnabledChanged = Signal()
+    nodeHostStatusChanged = Signal()
+    pinnedSitesChanged = Signal()
     pageLoaded = Signal("QVariantMap")
     pageError = Signal(str)
     statusMessage = Signal(str)
@@ -169,6 +183,12 @@ class BackendClient(QObject):
             self._settings.value("serverUrl", "http://localhost:8000")
         ).rstrip("/")
         self._theme_name: str = str(self._settings.value("themeName", "yorha"))
+        self._minimize_to_tray: bool = str(
+            self._settings.value("minimizeToTray", "true")
+        ).lower() in {"1", "true", "yes"}
+        self._notifications_enabled: bool = str(
+            self._settings.value("notificationsEnabled", "true")
+        ).lower() in {"1", "true", "yes"}
         self._rns_connected: bool = False
         self._ws_connected: bool = False
         self._nodes: list[dict[str, Any]] = []
@@ -186,6 +206,14 @@ class BackendClient(QObject):
         self._blocked: list[dict[str, Any]] = []
         self._propagation_node: str = ""
         self._propagation_nodes: list[dict[str, Any]] = []
+        self._rns_diagnostics: dict[str, Any] = {}
+        self._rns_interfaces_config: dict[str, Any] = {}
+        self._unread_count: int = 0
+        self._seen_inbound_ids: set[int] = set()
+        self._peer_stamp_cost: dict[str, Any] = {}
+        self._identity_share: dict[str, Any] = {}
+        self._node_host_status: dict[str, Any] = {}
+        self._pinned_sites: list[dict[str, Any]] = []
 
         self._nam = QNetworkAccessManager(self)
         self._pending_replies: set[QNetworkReply] = set()
@@ -229,6 +257,30 @@ class BackendClient(QObject):
             self._settings.setValue("themeName", value)
             self.themeNameChanged.emit()
 
+    @Property(bool, notify=minimizeToTrayChanged)
+    def minimizeToTray(self) -> bool:
+        return self._minimize_to_tray
+
+    @minimizeToTray.setter
+    def minimizeToTray(self, value: bool) -> None:
+        b = bool(value)
+        if b != self._minimize_to_tray:
+            self._minimize_to_tray = b
+            self._settings.setValue("minimizeToTray", "true" if b else "false")
+            self.minimizeToTrayChanged.emit()
+
+    @Property(bool, notify=notificationsEnabledChanged)
+    def notificationsEnabled(self) -> bool:
+        return self._notifications_enabled
+
+    @notificationsEnabled.setter
+    def notificationsEnabled(self, value: bool) -> None:
+        b = bool(value)
+        if b != self._notifications_enabled:
+            self._notifications_enabled = b
+            self._settings.setValue("notificationsEnabled", "true" if b else "false")
+            self.notificationsEnabledChanged.emit()
+
     @Property(bool, notify=rnsConnectedChanged)
     def rnsConnected(self) -> bool:
         return self._rns_connected
@@ -268,6 +320,34 @@ class BackendClient(QObject):
     @Property("QVariantList", notify=conversationsChanged)
     def conversations(self) -> list[dict[str, Any]]:
         return self._conversations
+
+    @Property("QVariantMap", notify=rnsDiagnosticsChanged)
+    def rnsDiagnostics(self) -> dict[str, Any]:
+        return self._rns_diagnostics
+
+    @Property("QVariantMap", notify=rnsInterfacesConfigChanged)
+    def rnsInterfacesConfig(self) -> dict[str, Any]:
+        return self._rns_interfaces_config
+
+    @Property(int, notify=unreadCountChanged)
+    def unreadCount(self) -> int:
+        return self._unread_count
+
+    @Property("QVariantMap", notify=peerStampCostChanged)
+    def peerStampCost(self) -> dict[str, Any]:
+        return self._peer_stamp_cost
+
+    @Property("QVariantMap", notify=identityShareChanged)
+    def identityShare(self) -> dict[str, Any]:
+        return self._identity_share
+
+    @Property("QVariantMap", notify=nodeHostStatusChanged)
+    def nodeHostStatus(self) -> dict[str, Any]:
+        return self._node_host_status
+
+    @Property("QVariantList", notify=pinnedSitesChanged)
+    def pinnedSites(self) -> list[dict[str, Any]]:
+        return self._pinned_sites
 
     @Property("QVariantList", notify=conversationsChanged)
     def lxmfPeers(self) -> list[dict[str, Any]]:
@@ -317,6 +397,8 @@ class BackendClient(QObject):
         self.fetchFriends()
         self.fetchBlocked()
         self.fetchPropagation()
+        self.fetchPinnedSites()
+        self.fetchNodeHost()
         self.connectStreams()
 
     @Slot()
@@ -395,6 +477,19 @@ class BackendClient(QObject):
                 updated.sort(key=lambda m: (m.get("timestamp", 0), m.get("id", 0)))
                 self._messages = updated
                 self.messagesChanged.emit()
+            if item.get("direction") == "in":
+                mid = item.get("id")
+                if isinstance(mid, int) and mid not in self._seen_inbound_ids:
+                    self._seen_inbound_ids.add(mid)
+                    self._unread_count += 1
+                    self.unreadCountChanged.emit()
+                    preview = (item.get("content") or "").strip()
+                    if not preview and item.get("attachments"):
+                        preview = f"[{len(item['attachments'])} attachment(s)]"
+                    self.inboundMessageNotification.emit(
+                        str(item.get("peer_hash") or ""),
+                        preview[:140] or "New LXMF message",
+                    )
             self.fetchConversations()
 
     def _request(
@@ -621,10 +716,17 @@ class BackendClient(QObject):
 
         self._request("GET", "/api/lxmf/conversations", on_success=ok)
 
+    @Slot()
+    def clearUnread(self) -> None:
+        if self._unread_count != 0:
+            self._unread_count = 0
+            self.unreadCountChanged.emit()
+
     @Slot(str)
     def openConversation(self, peer_hash: str) -> None:
         clean = peer_hash.strip().lower()
         self._active_peer = clean
+        self.clearUnread()
         self.messagesChanged.emit()
 
         def ok(data: dict[str, Any]) -> None:
@@ -632,17 +734,128 @@ class BackendClient(QObject):
             self.messagesChanged.emit()
 
         self._request("GET", f"/api/lxmf/messages/{clean}", on_success=ok)
+        self.fetchStampCost(clean)
 
     @Slot(str, str)
     def sendLxmfMessage(self, peer_hash: str, content: str) -> None:
+        self.sendLxmfMessageWithAttachment(peer_hash, content, "")
+
+    @Slot(str, str, str)
+    def sendLxmfMessageWithAttachment(
+        self, peer_hash: str, content: str, file_url: str
+    ) -> None:
         clean_peer = peer_hash.strip().lower()
-        if not clean_peer or not content.strip():
+        if not clean_peer or (not content.strip() and not file_url.strip()):
             return
+
+        attachments: list[dict[str, Any]] = []
+        if file_url.strip():
+            local_path = QUrl(file_url).toLocalFile() or file_url
+            p = Path(local_path)
+            if p.is_file():
+                ext = p.suffix.lower()
+                if ext in {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"}:
+                    kind = "image"
+                elif ext in {".opus", ".ogg", ".mp3", ".wav", ".m4a", ".flac"}:
+                    kind = "audio"
+                else:
+                    kind = "file"
+                attachments.append({
+                    "kind": kind,
+                    "filename": p.name,
+                    "data_b64": base64.b64encode(p.read_bytes()).decode("ascii"),
+                })
+
         self._request(
             "POST",
             "/api/lxmf/send",
-            body={"peer_hash": clean_peer, "content": content},
+            body={
+                "peer_hash": clean_peer,
+                "content": content,
+                "attachments": attachments,
+            },
             on_error=lambda err: self.statusMessage.emit(f"Send failed: {err}"),
+        )
+
+    @Slot(str)
+    def openAttachmentUrl(self, rel_url: str) -> None:
+        if not rel_url:
+            return
+        full = rel_url if rel_url.startswith("http") else f"{self._server_url}{rel_url}"
+        QDesktopServices.openUrl(QUrl(full))
+
+    @Slot()
+    def syncPropagationNode(self) -> None:
+        self._request(
+            "POST",
+            "/api/lxmf/propagation/sync",
+            body={},
+            on_success=lambda d: self.statusMessage.emit(
+                f"Syncing propagation node {str(d.get('propagation_node', ''))[:12]}..."
+            ),
+            on_error=lambda err: self.statusMessage.emit(f"Sync failed: {err}"),
+        )
+
+    @Slot(str)
+    def fetchStampCost(self, peer_hash: str) -> None:
+        clean = peer_hash.strip().lower()
+        if not clean:
+            return
+
+        def ok(d: dict[str, Any]) -> None:
+            self._peer_stamp_cost = d
+            self.peerStampCostChanged.emit()
+
+        self._request("GET", f"/api/lxmf/stamp-cost/{clean}", on_success=ok)
+
+    @Slot()
+    def fetchIdentityShare(self) -> None:
+        def ok(d: dict[str, Any]) -> None:
+            self._identity_share = d
+            self.identityShareChanged.emit()
+
+        self._request("GET", "/api/lxmf/identity/share", on_success=ok)
+
+    @Slot(str, str)
+    def exportIdentityBackup(self, passphrase: str, file_url: str) -> None:
+        local_path = QUrl(file_url).toLocalFile() or file_url
+        if not local_path or not passphrase:
+            return
+
+        def ok(d: dict[str, Any]) -> None:
+            Path(local_path).write_text(d.get("backup_text", ""), encoding="utf-8")
+            self.identityExported.emit(local_path)
+
+        self._request(
+            "POST",
+            "/api/lxmf/identity/export",
+            body={"passphrase": passphrase},
+            on_success=ok,
+            on_error=lambda err: self.statusMessage.emit(f"Export failed: {err}"),
+        )
+
+    @Slot(str, str)
+    def importIdentityBackup(self, file_url: str, passphrase: str) -> None:
+        local_path = QUrl(file_url).toLocalFile() or file_url
+        if not local_path or not passphrase:
+            return
+        try:
+            backup_text = Path(local_path).read_text(encoding="utf-8")
+        except Exception as exc:
+            self.statusMessage.emit(f"Cannot read backup file: {exc}")
+            return
+
+        def ok(d: dict[str, Any]) -> None:
+            self.identityImported.emit(
+                f"Restored identity {d.get('address', '')[:12]}... Restart Lattice to activate."
+            )
+
+        self._request(
+            "POST",
+            "/api/lxmf/identity/import",
+            body={"backup_text": backup_text, "passphrase": passphrase},
+            on_success=ok,
+            on_error=lambda err: self.statusMessage.emit(f"Import failed: {err}"),
         )
 
     @Slot(int)
@@ -768,3 +981,161 @@ class BackendClient(QObject):
             },
             on_success=lambda d: self.settingsSaved.emit(bool(d.get("restart_required", False))),
         )
+
+    @Slot(str, bool, bool, int, int)
+    def saveStructuredSettings(
+        self,
+        lxmf_display_name: str,
+        enable_transport: bool,
+        share_instance: bool,
+        shared_instance_port: int,
+        loglevel: int,
+    ) -> None:
+        self._request(
+            "POST",
+            "/api/settings",
+            body={
+                "lxmf_display_name": lxmf_display_name,
+                "reticulum": {
+                    "enable_transport": bool(enable_transport),
+                    "share_instance": bool(share_instance),
+                    "shared_instance_port": int(shared_instance_port),
+                    "loglevel": int(loglevel),
+                },
+            },
+            on_success=lambda d: self.settingsSaved.emit(bool(d.get("restart_required", False))),
+        )
+
+    @Slot()
+    def fetchDiagnostics(self) -> None:
+        def ok(d: dict[str, Any]) -> None:
+            self._rns_diagnostics = d
+            self.rnsDiagnosticsChanged.emit()
+
+        self._request("GET", "/api/rns/diagnostics", on_success=ok)
+
+    @Slot()
+    def fetchInterfacesConfig(self) -> None:
+        def ok(d: dict[str, Any]) -> None:
+            self._rns_interfaces_config = d
+            self.rnsInterfacesConfigChanged.emit()
+
+        self._request("GET", "/api/rns/interfaces", on_success=ok)
+
+    @Slot(str, str, bool, "QVariantMap")
+    def saveInterfaceConfig(
+        self,
+        name: str,
+        iface_type: str,
+        enabled: bool,
+        fields: dict[str, Any],
+    ) -> None:
+        def ok(d: dict[str, Any]) -> None:
+            self._rns_interfaces_config = d
+            self.rnsInterfacesConfigChanged.emit()
+            self.interfaceConfigSaved.emit(bool(d.get("restart_required", True)))
+
+        self._request(
+            "POST",
+            "/api/rns/interfaces",
+            body={
+                "name": name,
+                "type": iface_type,
+                "enabled": enabled,
+                "fields": dict(fields),
+            },
+            on_success=ok,
+        )
+
+    @Slot(str)
+    def deleteInterfaceConfig(self, name: str) -> None:
+        def ok(d: dict[str, Any]) -> None:
+            self._rns_interfaces_config = d
+            self.rnsInterfacesConfigChanged.emit()
+            self.interfaceConfigSaved.emit(bool(d.get("restart_required", True)))
+
+        self._request(
+            "DELETE",
+            f"/api/rns/interfaces/{name}",
+            on_success=ok,
+        )
+
+    @Slot()
+    def fetchNodeHost(self) -> None:
+        def ok(d: dict[str, Any]) -> None:
+            self._node_host_status = d
+            self.nodeHostStatusChanged.emit()
+
+        self._request("GET", "/api/node-host", on_success=ok)
+
+    @Slot(bool, str, str, str)
+    def saveNodeHost(
+        self, enabled: bool, node_name: str, pages_dir: str, files_dir: str
+    ) -> None:
+        def ok(d: dict[str, Any]) -> None:
+            self._node_host_status = d
+            self.nodeHostStatusChanged.emit()
+            self.statusMessage.emit(
+                "Personal NomadNet node started." if d.get("running") else "Personal NomadNet node updated."
+            )
+
+        self._request(
+            "POST",
+            "/api/node-host",
+            body={
+                "enabled": bool(enabled),
+                "node_name": node_name,
+                "pages_dir": pages_dir,
+                "files_dir": files_dir,
+            },
+            on_success=ok,
+            on_error=lambda err: self.statusMessage.emit(f"Node host error: {err}"),
+        )
+
+    @Slot()
+    def announceNodeHost(self) -> None:
+        def ok(d: dict[str, Any]) -> None:
+            self._node_host_status = d
+            self.nodeHostStatusChanged.emit()
+            self.statusMessage.emit("Personal NomadNet node announced.")
+
+        self._request("POST", "/api/node-host/announce", body={}, on_success=ok)
+
+    @Slot()
+    def fetchPinnedSites(self) -> None:
+        def ok(d: dict[str, Any]) -> None:
+            self._pinned_sites = d.get("pinned", [])
+            self.pinnedSitesChanged.emit()
+
+        self._request("GET", "/api/pinned", on_success=ok)
+
+    @Slot(str, str)
+    def pinSite(self, title: str, address: str) -> None:
+        if not address.strip():
+            return
+        self._request(
+            "POST",
+            "/api/pinned",
+            body={"title": title.strip() or address.strip(), "address": address.strip()},
+            on_success=lambda _: self.fetchPinnedSites(),
+            on_error=lambda err: self.statusMessage.emit(f"Pin failed: {err}"),
+        )
+
+    @Slot(int)
+    def unpinSite(self, site_id: int) -> None:
+        self._request(
+            "DELETE",
+            f"/api/pinned/{site_id}",
+            on_success=lambda _: self.fetchPinnedSites(),
+        )
+
+    @Slot()
+    def syncPinnedSites(self) -> None:
+        def ok(d: dict[str, Any]) -> None:
+            self._pinned_sites = d.get("pinned", [])
+            self.pinnedSitesChanged.emit()
+            self.statusMessage.emit(
+                f"Synced {d.get('synced', 0)} pinned site(s)."
+            )
+
+        self._request("POST", "/api/pinned/sync", body={}, on_success=ok)

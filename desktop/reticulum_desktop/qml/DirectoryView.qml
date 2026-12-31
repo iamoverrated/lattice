@@ -2,130 +2,99 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-Rectangle {
+RetroWindow {
     id: dirRoot
-    required property var theme
     signal browseNode(string address)
 
-    color: theme.surface
-    border.color: theme.border
-    border.width: 1
+    title: "□ NODE DIRECTORY // NOMADNET.NODE"
 
-    ColumnLayout {
-        anchors.fill: parent
-        spacing: 0
+    RowLayout {
+        Layout.fillWidth: true
+        Layout.margins: 10
+        spacing: 8
 
-        Rectangle {
+        RetroTextField {
+            theme: dirRoot.theme
             Layout.fillWidth: true
-            height: 26
-            color: theme.titleBg
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
-                anchors.left: parent.left
+            placeholderText: "Filter by node name or destination hash..."
+            onTextChanged: backend.directoryNodesModel.filterText = text
+        }
+
+        RetroButton {
+            theme: dirRoot.theme
+            text: "REFRESH"
+            onClicked: backend.fetchNodes("")
+        }
+    }
+
+    ListView {
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        Layout.leftMargin: 10
+        Layout.rightMargin: 10
+        Layout.bottomMargin: 10
+        clip: true
+        model: backend.directoryNodesModel
+        spacing: 4
+
+        delegate: Rectangle {
+            width: ListView.view.width
+            height: 44
+            color: dirRoot.theme.surfaceAlt
+            border.color: dirRoot.theme.borderMuted
+            border.width: 1
+
+            RowLayout {
+                anchors.fill: parent
                 anchors.leftMargin: 10
-                text: "□ NODE DIRECTORY // NOMADNET.NODE"
-                color: theme.titleText
-                font.family: theme.monoFont
-                font.pixelSize: 11
-                font.bold: true
-            }
-        }
+                anchors.rightMargin: 10
+                spacing: 10
 
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.margins: 10
-            spacing: 8
-
-            TextField {
-                Layout.fillWidth: true
-                placeholderText: "Filter by node name or destination hash..."
-                font.family: theme.monoFont
-                font.pixelSize: 12
-                color: theme.text
-                background: Rectangle {
-                    color: theme.surfaceAlt
-                    border.color: theme.border
-                    border.width: 1
+                Text {
+                    Layout.preferredWidth: 260
+                    text: displayName || "(unnamed node)"
+                    elide: Text.ElideRight
+                    color: displayName ? dirRoot.theme.text : dirRoot.theme.textMuted
+                    font.bold: true
+                    font.pixelSize: 13
                 }
-                onTextChanged: backend.directoryNodesModel.filterText = text
-            }
 
-            Button {
-                text: "Refresh"
-                font.family: theme.monoFont
-                font.pixelSize: 11
-                onClicked: backend.fetchNodes("")
-            }
-        }
+                Text {
+                    Layout.fillWidth: true
+                    text: destinationHash || ""
+                    elide: Text.ElideMiddle
+                    color: dirRoot.theme.textMuted
+                    font.family: dirRoot.theme.monoFont
+                    font.pixelSize: 11
+                }
 
-        ListView {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            Layout.leftMargin: 10
-            Layout.rightMargin: 10
-            Layout.bottomMargin: 10
-            clip: true
-            model: backend.directoryNodesModel
-            spacing: 4
+                Text {
+                    text: hops + "H"
+                    color: dirRoot.theme.textMuted
+                    font.family: dirRoot.theme.monoFont
+                    font.pixelSize: 11
+                }
 
-            delegate: Rectangle {
-                width: ListView.view.width
-                height: 44
-                color: theme.surfaceAlt
-                border.color: theme.borderMuted
-                border.width: 1
+                Text {
+                    text: announceCount + " ANN"
+                    color: dirRoot.theme.textMuted
+                    font.family: dirRoot.theme.monoFont
+                    font.pixelSize: 11
+                }
 
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: 10
-                    anchors.rightMargin: 10
-                    spacing: 10
+                RetroButton {
+                    theme: dirRoot.theme
+                    compact: true
+                    text: "COPY"
+                    onClicked: backend.copyToClipboard(destinationHash)
+                }
 
-                    Text {
-                        Layout.preferredWidth: 260
-                        text: displayName || "(unnamed node)"
-                        elide: Text.ElideRight
-                        color: displayName ? theme.text : theme.textMuted
-                        font.bold: true
-                        font.pixelSize: 13
-                    }
-
-                    Text {
-                        Layout.fillWidth: true
-                        text: destinationHash || ""
-                        elide: Text.ElideMiddle
-                        color: theme.textMuted
-                        font.family: theme.monoFont
-                        font.pixelSize: 11
-                    }
-
-                    Text {
-                        text: hops + "H"
-                        color: theme.textMuted
-                        font.family: theme.monoFont
-                        font.pixelSize: 11
-                    }
-
-                    Text {
-                        text: announceCount + " ANN"
-                        color: theme.textMuted
-                        font.family: theme.monoFont
-                        font.pixelSize: 11
-                    }
-
-                    Button {
-                        text: "COPY"
-                        font.family: theme.monoFont
-                        font.pixelSize: 10
-                        onClicked: backend.copyToClipboard(destinationHash)
-                    }
-
-                    Button {
-                        text: "BROWSE"
-                        font.family: theme.monoFont
-                        font.pixelSize: 10
-                        onClicked: dirRoot.browseNode(destinationHash + ":/page/index.mu")
-                    }
+                RetroButton {
+                    theme: dirRoot.theme
+                    variant: "primary"
+                    compact: true
+                    text: "BROWSE"
+                    onClicked: dirRoot.browseNode(destinationHash + ":/page/index.mu")
                 }
             }
         }

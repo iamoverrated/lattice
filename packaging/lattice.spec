@@ -30,8 +30,14 @@ a = Analysis(
         "uvicorn.protocols.websockets.auto",
         "uvicorn.lifespan.on",
         "RNS",
+        "RNS.vendor.configobj",
         "LXMF",
+        "cryptography",
+        "cryptography.fernet",
+        "PySide6.QtQuickControls2",
+        "PySide6.QtWidgets",
         *collect_submodules("RNS.Interfaces"),
+        *collect_submodules("app"),
     ],
     hookspath=[],
     hooksconfig={},
@@ -64,3 +70,11 @@ coll = COLLECT(
     upx=True,
     name="lattice",
 )
+
+if sys.platform == "darwin":
+    app = BUNDLE(
+        coll,
+        name="Lattice.app",
+        icon=ICON_PATH,
+        bundle_identifier="network.reticulum.Lattice",
+    )

@@ -97,6 +97,15 @@ CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS pinned_sites (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    address TEXT NOT NULL UNIQUE,
+    last_synced REAL NOT NULL DEFAULT 0,
+    last_status TEXT NOT NULL DEFAULT 'pending',
+    created_at REAL NOT NULL
+);
 """
 
 
@@ -125,6 +134,16 @@ class Database:
             }
             if "data_json" not in cols:
                 self._conn.execute("ALTER TABLE bookmarks ADD COLUMN data_json TEXT")
+            msg_cols = {
+                row["name"]
+                for row in self._conn.execute("PRAGMA table_info(messages)").fetchall()
+            }
+            if "attachments_json" not in msg_cols:
+                self._conn.execute("ALTER TABLE messages ADD COLUMN attachments_json TEXT NOT NULL DEFAULT '[]'")
+            if "delivery_mode" not in msg_cols:
+                self._conn.execute("ALTER TABLE messages ADD COLUMN delivery_mode TEXT NOT NULL DEFAULT ''")
+            if "stamp_cost" not in msg_cols:
+                self._conn.execute("ALTER TABLE messages ADD COLUMN stamp_cost INTEGER NOT NULL DEFAULT 0")
             self._conn.commit()
 
     def _require_conn(self) -> sqlite3.Connection:
@@ -494,6 +513,20 @@ class Database:
 
     # --- LXMF Messages ---
 
+    @staticmethod
+    def _normalize_message(row: sqlite3.Row | None) -> dict[str, Any]:
+        if row is None:
+            return {}
+        d = dict(row)
+        raw_att = d.pop("attachments_json", None) or "[]"
+        try:
+            d["attachments"] = json.loads(raw_att) if isinstance(raw_att, str) else list(raw_att)
+        except Exception:
+            d["attachments"] = []
+        d["delivery_mode"] = d.get("delivery_mode") or ""
+        d["stamp_cost"] = int(d.get("stamp_cost") or 0)
+        return d
+
     def add_message(
         self,
         peer_hash: str,
@@ -503,52 +536,76 @@ class Database:
         title: str = "",
         status: str = "received",
         message_hash: str | None = None,
+        attachments: list[dict[str, Any]] | None = None,
+        delivery_mode: str = "",
+        stamp_cost: int = 0,
     ) -> dict[str, Any]:
         """Insert an inbound or outbound LXMF message."""
         clean_peer = peer_hash.strip().lower()
+        att_json = json.dumps(attachments or [])
         with self._lock:
             conn = self._require_conn()
             cur = conn.execute(
                 """
                 INSERT INTO messages (
-                    peer_hash, direction, title, content, status, timestamp, message_hash
+                    peer_hash, direction, title, content, status, timestamp, message_hash,
+                    attachments_json, delivery_mode, stamp_cost
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (clean_peer, direction, title.strip(), content, status, timestamp, message_hash),
+                (
+                    clean_peer,
+                    direction,
+                    title.strip(),
+                    content,
+                    status,
+                    timestamp,
+                    message_hash,
+                    att_json,
+                    delivery_mode,
+                    int(stamp_cost or 0),
+                ),
             )
             conn.commit()
             row = conn.execute(
                 "SELECT * FROM messages WHERE id = ?",
                 (cur.lastrowid,),
             ).fetchone()
-            return dict(row) if row is not None else {}
+            return self._normalize_message(row)
 
     def update_message_status(
         self,
         message_id: int,
         status: str,
         message_hash: str | None = None,
+        delivery_mode: str | None = None,
+        stamp_cost: int | None = None,
     ) -> dict[str, Any] | None:
         """Update delivery status of an outbound LXMF message."""
         with self._lock:
             conn = self._require_conn()
+            sets = ["status = ?"]
+            params: list[Any] = [status]
             if message_hash is not None:
-                conn.execute(
-                    "UPDATE messages SET status = ?, message_hash = ? WHERE id = ?",
-                    (status, message_hash, message_id),
-                )
-            else:
-                conn.execute(
-                    "UPDATE messages SET status = ? WHERE id = ?",
-                    (status, message_id),
-                )
+                sets.append("message_hash = ?")
+                params.append(message_hash)
+            if delivery_mode is not None:
+                sets.append("delivery_mode = ?")
+                params.append(delivery_mode)
+            if stamp_cost is not None:
+                sets.append("stamp_cost = ?")
+                params.append(int(stamp_cost))
+            params.append(message_id)
+            conn.execute(
+                f"UPDATE messages SET {', '.join(sets)} WHERE id = ?",
+                params,
+            )
             conn.commit()
             row = conn.execute(
                 "SELECT * FROM messages WHERE id = ?",
                 (message_id,),
             ).fetchone()
-            return dict(row) if row is not None else None
+            return self._normalize_message(row) if row is not None else None
 
     def list_messages(self, peer_hash: str, limit: int = 200) -> list[dict[str, Any]]:
         """List messages for a peer ordered chronologically."""
@@ -567,7 +624,7 @@ class Database:
                 """,
                 (clean_peer, limit),
             ).fetchall()
-            return [dict(row) for row in rows]
+            return [self._normalize_message(row) for row in rows]
 
     def list_conversations(self) -> list[dict[str, Any]]:
         """Return conversation summaries ordered by latest message."""
@@ -601,7 +658,7 @@ class Database:
         with self._lock:
             conn = self._require_conn()
             row = conn.execute("SELECT * FROM messages WHERE id = ?", (message_id,)).fetchone()
-            return dict(row) if row is not None else None
+            return self._normalize_message(row) if row is not None else None
 
     def clear_conversation(self, peer_hash: str) -> int:
         clean_peer = peer_hash.strip().lower()
@@ -707,3 +764,57 @@ class Database:
             conn = self._require_conn()
             row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
             return str(row["value"]) if row is not None else None
+
+    # --- Pinned Offline Sites ---
+
+    def list_pinned_sites(self) -> list[dict[str, Any]]:
+        with self._lock:
+            conn = self._require_conn()
+            rows = conn.execute(
+                "SELECT * FROM pinned_sites ORDER BY created_at DESC, id DESC"
+            ).fetchall()
+            return [dict(row) for row in rows]
+
+    def add_pinned_site(self, title: str, address: str, created_at: float) -> dict[str, Any]:
+        clean_title = title.strip() or address.strip()
+        clean_addr = address.strip()
+        with self._lock:
+            conn = self._require_conn()
+            conn.execute(
+                """
+                INSERT INTO pinned_sites (title, address, last_synced, last_status, created_at)
+                VALUES (?, ?, 0, 'pending', ?)
+                ON CONFLICT(address) DO UPDATE SET title = excluded.title
+                """,
+                (clean_title, clean_addr, created_at),
+            )
+            conn.commit()
+            row = conn.execute(
+                "SELECT * FROM pinned_sites WHERE address = ?",
+                (clean_addr,),
+            ).fetchone()
+            return dict(row) if row is not None else {}
+
+    def update_pinned_site_status(
+        self, address: str, status: str, last_synced: float | None = None
+    ) -> None:
+        with self._lock:
+            conn = self._require_conn()
+            if last_synced is not None:
+                conn.execute(
+                    "UPDATE pinned_sites SET last_status = ?, last_synced = ? WHERE address = ?",
+                    (status, last_synced, address),
+                )
+            else:
+                conn.execute(
+                    "UPDATE pinned_sites SET last_status = ? WHERE address = ?",
+                    (status, address),
+                )
+            conn.commit()
+
+    def delete_pinned_site(self, site_id: int) -> bool:
+        with self._lock:
+            conn = self._require_conn()
+            cur = conn.execute("DELETE FROM pinned_sites WHERE id = ?", (site_id,))
+            conn.commit()
+            return cur.rowcount > 0

@@ -2,14 +2,11 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-Rectangle {
+RetroWindow {
     id: browserRoot
-    required property var theme
     signal queueFile(string address)
 
-    color: theme.surface
-    border.color: theme.border
-    border.width: 1
+    title: "□ MICRON VIEWER // NATIVE QML RENDERER"
 
     property var tabs: [{ title: "New Tab", address: "", ast: [], raw: "", meta: "", showRaw: false, stack: [], stackIdx: -1 }]
     property int activeIdx: 0
@@ -223,24 +220,9 @@ Rectangle {
     }
 
     ColumnLayout {
-        anchors.fill: parent
+        Layout.fillWidth: true
+        Layout.fillHeight: true
         spacing: 0
-
-        Rectangle {
-            Layout.fillWidth: true
-            height: 26
-            color: theme.titleBg
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
-                anchors.left: parent.left
-                anchors.leftMargin: 10
-                text: "□ MICRON VIEWER // NATIVE QML RENDERER"
-                color: theme.titleText
-                font.family: theme.monoFont
-                font.pixelSize: 11
-                font.bold: true
-            }
-        }
 
         // Tabs Bar
         RowLayout {
@@ -301,10 +283,10 @@ Rectangle {
                 }
             }
 
-            Button {
+            RetroButton {
+                theme: browserRoot.theme
+                compact: true
                 text: "+ TAB"
-                font.family: theme.monoFont
-                font.pixelSize: 10
                 onClicked: {
                     browserRoot.tabs = browserRoot.tabs.concat([{ title: "New Tab", address: "", ast: [], raw: "", meta: "", showRaw: false, stack: [], stackIdx: -1 }])
                     browserRoot.activeIdx = browserRoot.tabs.length - 1
@@ -320,7 +302,9 @@ Rectangle {
             Layout.rightMargin: 8
             spacing: 6
 
-            Button {
+            RetroButton {
+                theme: browserRoot.theme
+                compact: true
                 text: "←"
                 enabled: browserRoot.activeTab().stackIdx > 0
                 onClicked: {
@@ -333,7 +317,9 @@ Rectangle {
                     browserRoot.navigateActive(entry.address, false, entry.formData, false)
                 }
             }
-            Button {
+            RetroButton {
+                theme: browserRoot.theme
+                compact: true
                 text: "→"
                 enabled: browserRoot.activeTab().stackIdx >= 0 && browserRoot.activeTab().stackIdx < browserRoot.activeTab().stack.length - 1
                 onClicked: {
@@ -346,10 +332,10 @@ Rectangle {
                     browserRoot.navigateActive(entry.address, false, entry.formData, false)
                 }
             }
-            Button {
-                text: "Refresh"
-                font.family: theme.monoFont
-                font.pixelSize: 10
+            RetroButton {
+                theme: browserRoot.theme
+                compact: true
+                text: "REFRESH"
                 onClicked: {
                     var tab = browserRoot.activeTab()
                     var entry = tab.stack[tab.stackIdx] || ({})
@@ -357,33 +343,27 @@ Rectangle {
                 }
             }
 
-            TextField {
+            RetroTextField {
                 id: addrField
+                theme: browserRoot.theme
                 Layout.fillWidth: true
                 text: browserRoot.activeTab().address
                 placeholderText: "Enter destination hash or hash:/page/index.mu"
-                font.family: theme.monoFont
-                font.pixelSize: 12
-                color: theme.text
-                background: Rectangle {
-                    color: theme.surfaceAlt
-                    border.color: theme.border
-                    border.width: 1
-                }
                 onAccepted: browserRoot.navigateActive(text, true, null, true)
             }
 
-            Button {
-                text: "Go"
-                font.family: theme.monoFont
-                font.pixelSize: 10
+            RetroButton {
+                theme: browserRoot.theme
+                variant: "primary"
+                compact: true
+                text: "GO"
                 onClicked: browserRoot.navigateActive(addrField.text, true, null, true)
             }
 
-            Button {
-                text: "☆ Bookmark"
-                font.family: theme.monoFont
-                font.pixelSize: 10
+            RetroButton {
+                theme: browserRoot.theme
+                compact: true
+                text: "☆ BOOKMARK"
                 onClicked: {
                     var tab = browserRoot.activeTab()
                     if (!tab.address) return
@@ -392,10 +372,21 @@ Rectangle {
                 }
             }
 
-            Button {
+            RetroButton {
+                theme: browserRoot.theme
+                compact: true
+                text: "PIN OFFLINE"
+                onClicked: {
+                    var tab = browserRoot.activeTab()
+                    if (!tab.address) return
+                    backend.pinSite(tab.title || tab.address, tab.address)
+                }
+            }
+
+            RetroButton {
+                theme: browserRoot.theme
+                compact: true
                 text: browserRoot.activeTab().showRaw ? "RENDERED" : "RAW .MU"
-                font.family: theme.monoFont
-                font.pixelSize: 10
                 onClicked: {
                     var copy = browserRoot.tabs.slice()
                     var tab = Object.assign({}, copy[browserRoot.activeIdx])
@@ -445,17 +436,12 @@ Rectangle {
                         font.bold: true
                     }
 
-                    TextField {
+                    RetroTextField {
+                        theme: browserRoot.theme
+                        mutedBorder: true
                         Layout.fillWidth: true
                         placeholderText: "Filter nodes..."
-                        font.family: theme.monoFont
                         font.pixelSize: 11
-                        color: theme.text
-                        background: Rectangle {
-                            color: theme.surface
-                            border.color: theme.borderMuted
-                            border.width: 1
-                        }
                         onTextChanged: backend.railNodesModel.filterText = text
                     }
 
@@ -468,18 +454,12 @@ Rectangle {
                             width: ListView.view.width
                             height: 26
                             spacing: 4
-                            Button {
+                            RetroButton {
+                                theme: browserRoot.theme
+                                variant: "ghost"
+                                compact: true
                                 Layout.fillWidth: true
                                 text: displayName || destinationHash.slice(0, 12)
-                                flat: true
-                                font.pixelSize: 12
-                                contentItem: Text {
-                                    text: parent.text
-                                    color: theme.text
-                                    font: parent.font
-                                    elide: Text.ElideRight
-                                    verticalAlignment: Text.AlignVCenter
-                                }
                                 onClicked: browserRoot.openAddress(destinationHash + ":/page/index.mu", false, null)
                             }
                             Text {
@@ -503,30 +483,72 @@ Rectangle {
 
                     ListView {
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 170
+                        Layout.preferredHeight: 130
                         clip: true
                         model: backend.bookmarks
                         delegate: RowLayout {
                             width: ListView.view.width
                             height: 26
-                            Button {
+                            RetroButton {
+                                theme: browserRoot.theme
+                                variant: "ghost"
+                                compact: true
                                 Layout.fillWidth: true
                                 text: modelData.title || modelData.address
-                                flat: true
-                                font.pixelSize: 12
-                                contentItem: Text {
-                                    text: parent.text
-                                    color: theme.text
-                                    font: parent.font
-                                    elide: Text.ElideRight
-                                    verticalAlignment: Text.AlignVCenter
-                                }
                                 onClicked: browserRoot.openAddress(modelData.address, false, modelData.data || null)
                             }
-                            Button {
+                            RetroButton {
+                                theme: browserRoot.theme
+                                variant: "ghost"
+                                compact: true
                                 text: "×"
-                                flat: true
                                 onClicked: backend.deleteBookmark(modelData.id)
+                            }
+                        }
+                    }
+
+                    Rectangle { Layout.fillWidth: true; height: 1; color: theme.borderMuted }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Text {
+                            Layout.fillWidth: true
+                            text: "■ PINNED (OFFLINE)"
+                            color: theme.textMuted
+                            font.family: theme.monoFont
+                            font.pixelSize: 11
+                            font.bold: true
+                        }
+                        RetroButton {
+                            theme: browserRoot.theme
+                            compact: true
+                            text: "SYNC"
+                            onClicked: backend.syncPinnedSites()
+                        }
+                    }
+
+                    ListView {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 130
+                        clip: true
+                        model: backend.pinnedSites
+                        delegate: RowLayout {
+                            width: ListView.view.width
+                            height: 26
+                            RetroButton {
+                                theme: browserRoot.theme
+                                variant: "ghost"
+                                compact: true
+                                Layout.fillWidth: true
+                                text: (modelData.last_status === "synced" ? "● " : "○ ") + (modelData.title || modelData.address)
+                                onClicked: browserRoot.openAddress(modelData.address, false, null)
+                            }
+                            RetroButton {
+                                theme: browserRoot.theme
+                                variant: "ghost"
+                                compact: true
+                                text: "×"
+                                onClicked: backend.unpinSite(modelData.id)
                             }
                         }
                     }
@@ -792,18 +814,11 @@ Rectangle {
 
     Component {
         id: textFieldComp
-        TextField {
+        RetroTextField {
+            theme: browserRoot.theme
             implicitWidth: 180
             text: fieldData.value || ""
             echoMode: fieldData.field_type === "password" ? TextInput.Password : TextInput.Normal
-            font.family: theme.monoFont
-            font.pixelSize: 12
-            color: theme.text
-            background: Rectangle {
-                color: theme.surfaceAlt
-                border.color: theme.border
-                border.width: 1
-            }
             Component.onCompleted: browserRoot.formValues[fieldData.name] = text
             onTextChanged: browserRoot.formValues[fieldData.name] = text
         }
@@ -811,7 +826,8 @@ Rectangle {
 
     Component {
         id: checkFieldComp
-        CheckBox {
+        RetroCheckBox {
+            theme: browserRoot.theme
             text: fieldData.label || fieldData.name || ""
             checked: !!fieldData.checked
             Component.onCompleted: {

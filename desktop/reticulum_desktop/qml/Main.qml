@@ -10,21 +10,55 @@ ApplicationWindow {
     minimumHeight: 600
     visible: true
     title: "RNS // RETICULUM DESKTOP"
-    color: theme.bg
-    palette.window: theme.bg
-    palette.windowText: theme.text
-    palette.base: theme.surfaceAlt
-    palette.text: theme.text
-    palette.button: theme.surfaceAlt
-    palette.buttonText: theme.text
-    palette.highlight: theme.accent
+    color: appTheme.bg
+    palette.window: appTheme.bg
+    palette.windowText: appTheme.text
+    palette.base: appTheme.surfaceAlt
+    palette.text: appTheme.text
+    palette.button: appTheme.surfaceAlt
+    palette.buttonText: appTheme.text
+    palette.highlight: appTheme.accent
     palette.highlightedText: "#ffffff"
 
-    Theme { id: theme }
+    Theme { id: appTheme }
+
+    // 24x24 subtle grid background matching site/styles.css
+    Canvas {
+        id: gridCanvas
+        anchors.fill: parent
+        onPaint: {
+            var ctx = getContext("2d")
+            ctx.clearRect(0, 0, width, height)
+            ctx.strokeStyle = appTheme.border
+            ctx.globalAlpha = 0.06
+            ctx.lineWidth = 1
+            var step = 24
+            ctx.beginPath()
+            for (var x = 0; x < width; x += step) {
+                ctx.moveTo(x + 0.5, 0)
+                ctx.lineTo(x + 0.5, height)
+            }
+            for (var y = 0; y < height; y += step) {
+                ctx.moveTo(0, y + 0.5)
+                ctx.lineTo(width, y + 0.5)
+            }
+            ctx.stroke()
+        }
+        Connections {
+            target: appTheme
+            function onNameChanged() { gridCanvas.requestPaint() }
+        }
+    }
 
     SettingsDialog {
         id: settingsDialog
-        theme: theme
+        theme: appTheme
+        onOpenNetworkTab: root.currentView = 4
+    }
+
+    AboutDialog {
+        id: aboutDialog
+        theme: appTheme
     }
 
     property int currentView: 0
@@ -35,195 +69,132 @@ ApplicationWindow {
         spacing: 10
 
         // Top Window Panel
-        Rectangle {
+        RetroWindow {
             Layout.fillWidth: true
-            implicitHeight: topCol.implicitHeight
-            color: theme.surface
-            border.color: theme.border
-            border.width: 1
+            theme: appTheme
+            title: "■ RETICULUM NETWORK SYSTEM // LATTICE"
+            titleBarHeight: 28
 
-            ColumnLayout {
-                id: topCol
-                anchors.fill: parent
-                spacing: 0
+            headerActions: [
+                RetroButton {
+                    theme: appTheme
+                    variant: "titlebar"
+                    text: "ABOUT"
+                    onClicked: aboutDialog.open()
+                },
+                RetroButton {
+                    theme: appTheme
+                    variant: "titlebar"
+                    text: "SETTINGS"
+                    onClicked: settingsDialog.open()
+                },
+                RetroButton {
+                    theme: appTheme
+                    variant: "titlebar"
+                    text: "THEME: " + appTheme.name.toUpperCase()
+                    onClicked: appTheme.nextTheme()
+                }
+            ]
 
-                // Classic Titlebar
-                Rectangle {
-                    Layout.fillWidth: true
-                    height: 28
-                    color: theme.titleBg
+            // Navigation & Server Bar
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.margins: 10
+                spacing: 10
 
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.leftMargin: 10
-                        anchors.rightMargin: 8
-                        spacing: 8
-
-                        Text {
-                            text: "■ RETICULUM NETWORK SYSTEM // DESKTOP CLIENT"
-                            color: theme.titleText
-                            font.family: theme.monoFont
-                            font.pixelSize: 11
-                            font.bold: true
-                        }
-
-                        Item { Layout.fillWidth: true }
-
-                        Button {
-                            text: "SETTINGS"
-                            font.family: theme.monoFont
-                            font.pixelSize: 10
-                            onClicked: settingsDialog.open()
-                            background: Rectangle {
-                                color: "transparent"
-                                border.color: theme.titleText
-                                border.width: 1
+                Row {
+                    spacing: 4
+                    Repeater {
+                        model: ["DIRECTORY", "BROWSER", "FILES", "CHAT", "NETWORK"]
+                        delegate: RetroButton {
+                            theme: appTheme
+                            variant: "tab"
+                            active: root.currentView === index
+                            text: {
+                                var prefix = root.currentView === index ? "■ " : ""
+                                if (index === 3 && backend.unreadCount > 0) {
+                                    return prefix + modelData + " (" + backend.unreadCount + ")"
+                                }
+                                return prefix + modelData
                             }
-                            contentItem: Text {
-                                text: parent.text
-                                color: theme.titleText
-                                font: parent.font
-                                horizontalAlignment: Text.AlignHCenter
-                                verticalAlignment: Text.AlignVCenter
-                                leftPadding: 6
-                                rightPadding: 6
-                            }
-                        }
-
-                        Button {
-                            text: "THEME: " + theme.name.toUpperCase()
-                            font.family: theme.monoFont
-                            font.pixelSize: 10
-                            onClicked: theme.nextTheme()
-                            background: Rectangle {
-                                color: "transparent"
-                                border.color: theme.titleText
-                                border.width: 1
-                            }
-                            contentItem: Text {
-                                text: parent.text
-                                color: theme.titleText
-                                font: parent.font
-                                horizontalAlignment: Text.AlignHCenter
-                                verticalAlignment: Text.AlignVCenter
-                                leftPadding: 6
-                                rightPadding: 6
+                            onClicked: {
+                                root.currentView = index
+                                if (index === 3) backend.clearUnread()
                             }
                         }
                     }
                 }
 
-                // Navigation & Server Bar
-                RowLayout {
-                    Layout.fillWidth: true
-                    Layout.margins: 10
-                    spacing: 10
-
-                    Row {
-                        spacing: 2
-                        Repeater {
-                            model: ["DIRECTORY", "BROWSER", "FILES", "CHAT"]
-                            delegate: Button {
-                                text: (root.currentView === index ? "■ " : "") + modelData
-                                font.family: theme.monoFont
-                                font.pixelSize: 11
-                                font.bold: true
-                                onClicked: root.currentView = index
-                                background: Rectangle {
-                                    color: root.currentView === index ? theme.border : theme.surfaceAlt
-                                    border.color: theme.border
-                                    border.width: 1
-                                }
-                                contentItem: Text {
-                                    text: parent.text
-                                    color: root.currentView === index ? theme.surface : theme.text
-                                    font: parent.font
-                                    horizontalAlignment: Text.AlignHCenter
-                                    verticalAlignment: Text.AlignVCenter
-                                    leftPadding: 10
-                                    rightPadding: 10
-                                }
-                            }
-                        }
+                RetroTextField {
+                    id: serverField
+                    theme: appTheme
+                    Layout.preferredWidth: 230
+                    text: backend.serverUrl
+                    placeholderText: "http://localhost:8000"
+                    font.pixelSize: 11
+                    onAccepted: {
+                        backend.serverUrl = text
+                        backend.connectAll()
                     }
+                }
 
-                    TextField {
-                        id: serverField
-                        Layout.preferredWidth: 230
-                        text: backend.serverUrl
-                        placeholderText: "http://localhost:8000"
-                        font.family: theme.monoFont
+                RetroButton {
+                    theme: appTheme
+                    variant: "primary"
+                    text: "CONNECT"
+                    onClicked: {
+                        backend.serverUrl = serverField.text
+                        backend.connectAll()
+                    }
+                }
+
+                Item { Layout.fillWidth: true }
+
+                Rectangle {
+                    height: 24
+                    implicitWidth: rnsLbl.implicitWidth + 16
+                    color: "transparent"
+                    border.color: backend.rnsConnected ? appTheme.ok : appTheme.warn
+                    Text {
+                        id: rnsLbl
+                        anchors.centerIn: parent
+                        text: backend.rnsConnected ? "RNS: ONLINE" : "RNS: OFFLINE"
+                        color: backend.rnsConnected ? appTheme.ok : appTheme.warn
+                        font.family: appTheme.monoFont
                         font.pixelSize: 11
-                        color: theme.text
-                        background: Rectangle {
-                            color: theme.surfaceAlt
-                            border.color: theme.border
-                            border.width: 1
-                        }
-                        onAccepted: {
-                            backend.serverUrl = text
-                            backend.connectAll()
-                        }
+                        font.bold: true
                     }
+                }
 
-                    Button {
-                        text: "CONNECT"
-                        font.family: theme.monoFont
+                Rectangle {
+                    height: 24
+                    implicitWidth: wsLbl.implicitWidth + 16
+                    color: "transparent"
+                    border.color: backend.wsConnected ? appTheme.ok : appTheme.warn
+                    Text {
+                        id: wsLbl
+                        anchors.centerIn: parent
+                        text: backend.wsConnected ? "STREAM: LIVE" : "STREAM: OFF"
+                        color: backend.wsConnected ? appTheme.ok : appTheme.warn
+                        font.family: appTheme.monoFont
                         font.pixelSize: 11
-                        onClicked: {
-                            backend.serverUrl = serverField.text
-                            backend.connectAll()
-                        }
+                        font.bold: true
                     }
+                }
 
-                    Item { Layout.fillWidth: true }
-
-                    Rectangle {
-                        height: 24
-                        implicitWidth: rnsLbl.implicitWidth + 16
-                        color: "transparent"
-                        border.color: backend.rnsConnected ? theme.ok : theme.warn
-                        Text {
-                            id: rnsLbl
-                            anchors.centerIn: parent
-                            text: backend.rnsConnected ? "RNS: ONLINE" : "RNS: OFFLINE"
-                            color: backend.rnsConnected ? theme.ok : theme.warn
-                            font.family: theme.monoFont
-                            font.pixelSize: 11
-                            font.bold: true
-                        }
-                    }
-
-                    Rectangle {
-                        height: 24
-                        implicitWidth: wsLbl.implicitWidth + 16
-                        color: "transparent"
-                        border.color: backend.wsConnected ? theme.ok : theme.warn
-                        Text {
-                            id: wsLbl
-                            anchors.centerIn: parent
-                            text: backend.wsConnected ? "STREAM: LIVE" : "STREAM: OFF"
-                            color: backend.wsConnected ? theme.ok : theme.warn
-                            font.family: theme.monoFont
-                            font.pixelSize: 11
-                            font.bold: true
-                        }
-                    }
-
-                    Rectangle {
-                        height: 24
-                        implicitWidth: cntLbl.implicitWidth + 16
-                        color: "transparent"
-                        border.color: theme.accent
-                        Text {
-                            id: cntLbl
-                            anchors.centerIn: parent
-                            text: backend.nodeCount + " NODES"
-                            color: theme.accent
-                            font.family: theme.monoFont
-                            font.pixelSize: 11
-                            font.bold: true
-                        }
+                Rectangle {
+                    height: 24
+                    implicitWidth: cntLbl.implicitWidth + 16
+                    color: "transparent"
+                    border.color: appTheme.accent
+                    Text {
+                        id: cntLbl
+                        anchors.centerIn: parent
+                        text: backend.nodeCount + " NODES"
+                        color: appTheme.accent
+                        font.family: appTheme.monoFont
+                        font.pixelSize: 11
+                        font.bold: true
                     }
                 }
             }
@@ -237,7 +208,7 @@ ApplicationWindow {
 
             DirectoryView {
                 id: directoryView
-                theme: theme
+                theme: appTheme
                 onBrowseNode: function(address) {
                     root.currentView = 1
                     browserView.openAddress(address, false, null)
@@ -246,7 +217,7 @@ ApplicationWindow {
 
             BrowserView {
                 id: browserView
-                theme: theme
+                theme: appTheme
                 onQueueFile: function(address) {
                     backend.enqueueDownload(address)
                     root.currentView = 2
@@ -255,12 +226,17 @@ ApplicationWindow {
 
             FilesView {
                 id: filesView
-                theme: theme
+                theme: appTheme
             }
 
             ChatView {
                 id: chatView
-                theme: theme
+                theme: appTheme
+            }
+
+            NetworkView {
+                id: networkView
+                theme: appTheme
             }
         }
     }

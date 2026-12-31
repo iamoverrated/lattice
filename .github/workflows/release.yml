@@ -15,9 +15,11 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            artifact: lattice-windows-x64.zip
+            artifact_pattern: "lattice-windows-x64*"
           - os: macos-latest
-            artifact: lattice-macos-arm64.tar.gz
+            artifact_pattern: "lattice-macos-arm64.dmg"
+          - os: ubuntu-latest
+            artifact_pattern: "lattice-linux-x64*"
 
     runs-on: ${{ matrix.os }}
 
@@ -36,23 +38,95 @@ jobs:
       - name: Build with PyInstaller
         run: pyinstaller packaging/lattice.spec
 
-      - name: Package Windows zip
+      - name: Sign Windows executable (optional)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: Compress-Archive -Path dist/lattice/* -DestinationPath lattice-windows-x64.zip
+        env:
+          WINDOWS_CERT_BASE64: ${{ secrets.WINDOWS_CERT_BASE64 }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          if ($env:WINDOWS_CERT_BASE64) {
+            $certPath = Join-Path $env:RUNNER_TEMP "codesign.pfx"
+            [IO.File]::WriteAllBytes($certPath, [Convert]::FromBase64String($env:WINDOWS_CERT_BASE64))
+            $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+            if (-not $signtool) { throw "signtool.exe not found" }
+            & $signtool.FullName sign /f $certPath /p $env:WINDOWS_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 dist/lattice/lattice.exe
+            Remove-Item $certPath -Force
+          } else {
+            Write-Host "WINDOWS_CERT_BASE64 not set; skipping Authenticode signing."
+          }
 
-      - name: Package macOS tarball
+      - name: Package Windows zip and installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          WINDOWS_CERT_BASE64: ${{ secrets.WINDOWS_CERT_BASE64 }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          Compress-Archive -Path dist/lattice/* -DestinationPath lattice-windows-x64.zip
+          $version = (Select-String -Path "desktop/pyproject.toml" -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches.Groups[1].Value
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (Test-Path $iscc) {
+            & $iscc "/DMyAppVersion=$version" packaging/windows/lattice.iss
+          } else {
+            iscc "/DMyAppVersion=$version" packaging/windows/lattice.iss
+          }
+          if ($env:WINDOWS_CERT_BASE64) {
+            $certPath = Join-Path $env:RUNNER_TEMP "codesign.pfx"
+            [IO.File]::WriteAllBytes($certPath, [Convert]::FromBase64String($env:WINDOWS_CERT_BASE64))
+            $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+            & $signtool.FullName sign /f $certPath /p $env:WINDOWS_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 lattice-windows-x64-setup.exe
+            Remove-Item $certPath -Force
+          }
+
+      - name: Sign macOS app bundle and create DMG
         if: runner.os == 'macOS'
-        run: tar -czf lattice-macos-arm64.tar.gz -C dist lattice
+        run: |
+          codesign --force --deep --sign - dist/Lattice.app
+          hdiutil create -volname "Lattice" -srcfolder dist/Lattice.app -ov -format UDZO lattice-macos-arm64.dmg
+
+      - name: Package Linux tarball and deb
+        if: runner.os == 'Linux'
+        run: |
+          tar -czf lattice-linux-x64.tar.gz -C dist lattice
+          chmod +x packaging/linux/build-deb.sh
+          ./packaging/linux/build-deb.sh
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact }}
-          path: ${{ matrix.artifact }}
+          name: ${{ runner.os }}-bundle
+          path: ${{ matrix.artifact_pattern }}
 
       - name: Upload to GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: ${{ matrix.artifact }}
+          files: ${{ matrix.artifact_pattern }}
+
+  flatpak:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install Flatpak tooling and KDE 6.8 runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder curl ca-certificates
+          flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install -y --noninteractive flathub org.kde.Platform//6.8 org.kde.Sdk//6.8
+
+      - name: Build Flatpak bundle
+        run: ./packaging/flatpak/build-bundle.sh --refresh-wheels
+
+      - name: Upload Flatpak artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-flatpak
+          path: lattice-*.flatpak
+
+      - name: Upload Flatpak to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: lattice-*.flatpak

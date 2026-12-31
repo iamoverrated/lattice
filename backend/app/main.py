@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import logging
 import os
 import time
@@ -19,6 +20,16 @@ from app.db import Database
 from app.downloads import DownloadManager
 from app.lxmf_service import LXMFService
 from app.micron import parse_micron, parse_micron_ast
+from app.node_host import NodeHostService
+from app.qr_util import generate_qr_matrix
+from app.rns_config import (
+    delete_interface_config,
+    read_interfaces_config,
+    read_reticulum_core_settings,
+    resolve_rns_config_path,
+    update_reticulum_core_settings,
+    upsert_interface_config,
+)
 from app.rns_service import RNSService, parse_rns_address
 
 logging.basicConfig(
@@ -52,10 +63,26 @@ class DownloadCreate(BaseModel):
     address: str = Field(..., min_length=1, max_length=512)
 
 
+class AttachmentPayload(BaseModel):
+    kind: str = Field(default="file", max_length=16)
+    filename: str = Field(..., min_length=1, max_length=255)
+    data_b64: str = Field(..., min_length=1)
+
+
 class LXMFMessageCreate(BaseModel):
     peer_hash: str = Field(..., min_length=32, max_length=64)
-    content: str = Field(..., min_length=1, max_length=16384)
+    content: str = Field(default="", max_length=16384)
     title: str = Field(default="", max_length=256)
+    attachments: list[AttachmentPayload] = Field(default_factory=list)
+
+
+class IdentityExportRequest(BaseModel):
+    passphrase: str = Field(..., min_length=1, max_length=256)
+
+
+class IdentityImportRequest(BaseModel):
+    backup_text: str = Field(..., min_length=1, max_length=32768)
+    passphrase: str = Field(..., min_length=1, max_length=256)
 
 
 class FriendCreate(BaseModel):
@@ -72,9 +99,36 @@ class PropagationUpdate(BaseModel):
     node_hash: str | None = Field(default=None, max_length=64)
 
 
+class ReticulumCoreSettings(BaseModel):
+    enable_transport: bool = False
+    share_instance: bool = True
+    shared_instance_port: int = Field(default=37428, ge=1024, le=65535)
+    loglevel: int = Field(default=4, ge=0, le=7)
+
+
 class SettingsUpdate(BaseModel):
     lxmf_display_name: str | None = Field(default=None, max_length=128)
     rns_config_text: str | None = Field(default=None, max_length=32768)
+    reticulum: ReticulumCoreSettings | None = None
+
+
+class InterfaceConfigUpsert(BaseModel):
+    name: str = Field(..., min_length=1, max_length=128)
+    type: str = Field(..., min_length=1, max_length=64)
+    enabled: bool = True
+    fields: dict[str, Any] = Field(default_factory=dict)
+
+
+class NodeHostUpdate(BaseModel):
+    enabled: bool = False
+    node_name: str = Field(default="Lattice Node", min_length=1, max_length=128)
+    pages_dir: str = Field(default="", max_length=512)
+    files_dir: str = Field(default="", max_length=512)
+
+
+class PinnedSiteCreate(BaseModel):
+    title: str = Field(..., min_length=1, max_length=200)
+    address: str = Field(..., min_length=1, max_length=512)
 
 
 class AnnounceConnectionManager:
@@ -178,6 +232,9 @@ def create_app(
             event.get("title", ""),
             "received",
             event.get("message_hash"),
+            event.get("attachments", []),
+            event.get("delivery_mode", "direct"),
+            int(event.get("stamp_cost", 0) or 0),
         )
         await message_ws_manager.broadcast({"type": "message", "message": stored})
 
@@ -201,6 +258,7 @@ def create_app(
         on_message=handle_lxmf_inbound,
         on_status=handle_lxmf_status,
     )
+    node_host = NodeHostService(storage_dir=Path(resolved_db_path).parent)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -213,12 +271,20 @@ def create_app(
         if saved_name:
             lxmf_service.display_name = saved_name
 
+        node_host.configure(
+            enabled=(db.get_setting("node_host_enabled") or "").lower() in {"1", "true", "yes"},
+            node_name=db.get_setting("node_host_name") or "Lattice Node",
+            pages_dir=db.get_setting("node_host_pages_dir") or "",
+            files_dir=db.get_setting("node_host_files_dir") or "",
+        )
+
         app.state.db = db
         app.state.ws_manager = ws_manager
         app.state.download_ws_manager = download_ws_manager
         app.state.message_ws_manager = message_ws_manager
         app.state.rns_service = rns_service
         app.state.lxmf_service = lxmf_service
+        app.state.node_host = node_host
         app.state.download_manager = download_manager
         app.state.handle_announce = handle_announce
         app.state.handle_lxmf_inbound = handle_lxmf_inbound
@@ -228,6 +294,8 @@ def create_app(
         if enable_rns:
             rns_service.start(loop)
             lxmf_service.start(loop)
+            if node_host.enabled:
+                node_host.start()
 
         try:
             yield
@@ -239,7 +307,7 @@ def create_app(
 
     app = FastAPI(
         title="Modern Reticulum (RNS) Client",
-        version="0.1.2",
+        version="0.2.0",
         lifespan=lifespan,
     )
     app.state.pre_lxmf_service = lxmf_service
@@ -479,6 +547,26 @@ def create_app(
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+        if not req.content.strip() and not req.attachments:
+            raise HTTPException(status_code=400, detail="Message content or attachment is required.")
+
+        raw_attachments: list[dict[str, Any]] = []
+        saved_attachments: list[dict[str, Any]] = []
+        for att in req.attachments:
+            try:
+                raw_bytes = base64.b64decode(att.data_b64)
+            except Exception as exc:
+                raise HTTPException(status_code=400, detail=f"Invalid attachment base64: {exc}") from exc
+            saved_meta = await asyncio.to_thread(
+                lxmf_service._save_attachment_bytes, att.kind, att.filename, raw_bytes
+            )
+            saved_attachments.append(saved_meta)
+            raw_attachments.append({
+                "kind": att.kind,
+                "name": saved_meta["name"],
+                "bytes": raw_bytes,
+            })
+
         stored = await asyncio.to_thread(
             db.add_message,
             dest_hash,
@@ -487,25 +575,30 @@ def create_app(
             time.time(),
             req.title,
             "sending",
+            None,
+            saved_attachments,
         )
         await message_ws_manager.broadcast({"type": "message", "message": stored})
 
         try:
-            msg_hash = await lxmf_service.send_message(
+            send_res = await lxmf_service.send_message(
                 peer_hash=dest_hash,
                 content=req.content,
                 title=req.title,
                 message_id=int(stored["id"]),
+                attachments=raw_attachments or None,
             )
-            if msg_hash:
-                updated = await asyncio.to_thread(
-                    db.update_message_status,
-                    int(stored["id"]),
-                    "sending",
-                    msg_hash,
-                )
-                if updated is not None:
-                    stored = updated
+            updated = await asyncio.to_thread(
+                db.update_message_status,
+                int(stored["id"]),
+                "sending",
+                send_res.get("message_hash"),
+                send_res.get("delivery_mode"),
+                send_res.get("stamp_cost"),
+            )
+            if updated is not None:
+                stored = updated
+                await message_ws_manager.broadcast({"type": "message", "message": stored})
         except Exception as exc:
             failed = await asyncio.to_thread(
                 db.update_message_status,
@@ -539,18 +632,23 @@ def create_app(
         if updated is not None:
             await message_ws_manager.broadcast({"type": "message", "message": updated})
         try:
-            msg_hash = await lxmf_service.send_message(
+            send_res = await lxmf_service.send_message(
                 peer_hash=msg["peer_hash"],
                 content=msg["content"],
                 title=msg.get("title", ""),
                 message_id=message_id,
             )
-            if msg_hash:
-                updated2 = await asyncio.to_thread(
-                    db.update_message_status, message_id, "sending", msg_hash
-                )
-                if updated2 is not None:
-                    updated = updated2
+            updated2 = await asyncio.to_thread(
+                db.update_message_status,
+                message_id,
+                "sending",
+                send_res.get("message_hash"),
+                send_res.get("delivery_mode"),
+                send_res.get("stamp_cost"),
+            )
+            if updated2 is not None:
+                updated = updated2
+                await message_ws_manager.broadcast({"type": "message", "message": updated})
         except Exception as exc:
             failed = await asyncio.to_thread(db.update_message_status, message_id, "failed")
             if failed is not None:
@@ -627,19 +725,189 @@ def create_app(
         await asyncio.to_thread(db.set_setting, "lxmf_propagation_node", clean or "")
         return {"propagation_node": clean}
 
+    @app.get("/api/lxmf/attachments/{stored_name}")
+    async def lxmf_get_attachment(stored_name: str) -> FileResponse:
+        safe_name = Path(stored_name).name
+        target = (lxmf_service.attachments_dir / safe_name).resolve()
+        if not target.is_file() or target.parent != lxmf_service.attachments_dir.resolve():
+            raise HTTPException(status_code=404, detail="Attachment not found")
+        return FileResponse(target, filename=safe_name)
+
+    @app.post("/api/lxmf/propagation/sync")
+    async def lxmf_sync_propagation() -> dict[str, Any]:
+        try:
+            return await asyncio.to_thread(lxmf_service.sync_propagation_node)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"Propagation sync failed: {exc}") from exc
+
+    @app.get("/api/lxmf/stamp-cost/{peer_hash}")
+    async def lxmf_get_stamp_cost(peer_hash: str) -> dict[str, Any]:
+        try:
+            dest_hash, _ = parse_rns_address(peer_hash)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return await asyncio.to_thread(lxmf_service.get_stamp_cost, dest_hash)
+
+    @app.get("/api/lxmf/identity/share")
+    async def lxmf_identity_share() -> dict[str, Any]:
+        addr = lxmf_service.address
+        uri = f"lxmf://{addr}" if addr else ""
+        matrix = generate_qr_matrix(uri) if uri else []
+        return {
+            "address": addr,
+            "uri": uri,
+            "qr_matrix": matrix,
+            "qr_size": len(matrix),
+        }
+
+    @app.post("/api/lxmf/identity/export")
+    async def lxmf_identity_export(req: IdentityExportRequest) -> dict[str, Any]:
+        try:
+            backup = await asyncio.to_thread(lxmf_service.export_identity, req.passphrase)
+            return {"backup_text": backup, "address": lxmf_service.address}
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=f"Identity export failed: {exc}") from exc
+
+    @app.post("/api/lxmf/identity/import")
+    async def lxmf_identity_import(req: IdentityImportRequest) -> dict[str, Any]:
+        try:
+            return await asyncio.to_thread(
+                lxmf_service.import_identity, req.backup_text, req.passphrase
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Identity import failed: {exc}") from exc
+
+    @app.get("/api/node-host")
+    async def get_node_host() -> dict[str, Any]:
+        return await asyncio.to_thread(node_host.status)
+
+    @app.post("/api/node-host")
+    async def update_node_host(req: NodeHostUpdate) -> dict[str, Any]:
+        await asyncio.to_thread(db.set_setting, "node_host_enabled", "true" if req.enabled else "false")
+        await asyncio.to_thread(db.set_setting, "node_host_name", req.node_name.strip() or "Lattice Node")
+        await asyncio.to_thread(db.set_setting, "node_host_pages_dir", req.pages_dir.strip())
+        await asyncio.to_thread(db.set_setting, "node_host_files_dir", req.files_dir.strip())
+        node_host.configure(
+            enabled=req.enabled,
+            node_name=req.node_name,
+            pages_dir=req.pages_dir,
+            files_dir=req.files_dir,
+        )
+        if req.enabled:
+            await asyncio.to_thread(node_host.start)
+        else:
+            await asyncio.to_thread(node_host.stop)
+        return await asyncio.to_thread(node_host.status)
+
+    @app.post("/api/node-host/announce")
+    async def announce_node_host() -> dict[str, Any]:
+        await asyncio.to_thread(node_host.reload)
+        ok = await asyncio.to_thread(node_host.announce)
+        return {"announced": ok, **node_host.status()}
+
+    @app.get("/api/pinned")
+    async def list_pinned() -> dict[str, Any]:
+        return {"pinned": await asyncio.to_thread(db.list_pinned_sites)}
+
+    @app.post("/api/pinned")
+    async def add_pinned(req: PinnedSiteCreate) -> dict[str, Any]:
+        try:
+            dest_hash, page_path = parse_rns_address(req.address)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        canonical = f"{dest_hash}{page_path}"
+        entry = await asyncio.to_thread(db.add_pinned_site, req.title, canonical, time.time())
+        if rns_service.connected:
+            try:
+                raw = await rns_service.fetch_page(dest_hash, page_path)
+                now = time.time()
+                await asyncio.to_thread(db.save_cached_page, canonical, raw, now)
+                await asyncio.to_thread(db.update_pinned_site_status, canonical, "synced", now)
+                entry["last_status"] = "synced"
+                entry["last_synced"] = now
+            except Exception:
+                await asyncio.to_thread(db.update_pinned_site_status, canonical, "cached_pending", None)
+        return entry
+
+    @app.delete("/api/pinned/{site_id}")
+    async def remove_pinned(site_id: int) -> dict[str, bool]:
+        return {"deleted": await asyncio.to_thread(db.delete_pinned_site, site_id)}
+
+    @app.post("/api/pinned/sync")
+    async def sync_pinned() -> dict[str, Any]:
+        sites = await asyncio.to_thread(db.list_pinned_sites)
+        synced = 0
+        failed = 0
+        for s in sites:
+            addr = str(s.get("address") or "")
+            try:
+                dest_hash, page_path = parse_rns_address(addr)
+                raw = await rns_service.fetch_page(dest_hash, page_path)
+                now = time.time()
+                await asyncio.to_thread(db.save_cached_page, addr, raw, now)
+                await asyncio.to_thread(db.update_pinned_site_status, addr, "synced", now)
+                synced += 1
+            except Exception:
+                await asyncio.to_thread(db.update_pinned_site_status, addr, "offline", None)
+                failed += 1
+        return {
+            "synced": synced,
+            "failed": failed,
+            "pinned": await asyncio.to_thread(db.list_pinned_sites),
+        }
+
+    @app.get("/api/rns/diagnostics")
+    async def get_rns_diagnostics() -> dict[str, Any]:
+        nodes = await asyncio.to_thread(db.list_nodes, None, 500, 0)
+        lookup = {
+            str(n.get("destination_hash", "")).lower(): n
+            for n in nodes
+            if n.get("destination_hash")
+        }
+        return await asyncio.to_thread(rns_service.get_diagnostics, lookup)
+
+    @app.get("/api/rns/interfaces")
+    async def get_rns_interfaces() -> dict[str, Any]:
+        return await asyncio.to_thread(read_interfaces_config, resolved_rns_dir)
+
+    @app.post("/api/rns/interfaces")
+    async def save_rns_interface(req: InterfaceConfigUpsert) -> dict[str, Any]:
+        try:
+            data = await asyncio.to_thread(
+                upsert_interface_config,
+                req.name,
+                req.type,
+                req.enabled,
+                req.fields,
+                resolved_rns_dir,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {**data, "restart_required": True}
+
+    @app.delete("/api/rns/interfaces/{name}")
+    async def remove_rns_interface(name: str) -> dict[str, Any]:
+        data = await asyncio.to_thread(delete_interface_config, name, resolved_rns_dir)
+        return {**data, "restart_required": True}
+
     @app.get("/api/settings")
     async def get_settings() -> dict[str, Any]:
+        cfg = resolve_rns_config_path(resolved_rns_dir)
         config_text = ""
-        config_path = ""
-        if resolved_rns_dir:
-            cfg = Path(resolved_rns_dir) / "config"
-            config_path = str(cfg)
-            if cfg.is_file():
-                config_text = await asyncio.to_thread(cfg.read_text, encoding="utf-8")
+        if cfg.is_file():
+            config_text = await asyncio.to_thread(cfg.read_text, encoding="utf-8")
+        reticulum = await asyncio.to_thread(read_reticulum_core_settings, resolved_rns_dir)
         return {
             "lxmf_display_name": lxmf_service.display_name,
-            "rns_config_path": config_path,
+            "rns_config_path": str(cfg),
             "rns_config_text": config_text,
+            "reticulum": reticulum,
         }
 
     @app.post("/api/settings")
@@ -652,8 +920,18 @@ def create_app(
             await asyncio.to_thread(db.set_setting, "lxmf_display_name", clean_name)
 
         restart_required = False
-        if req.rns_config_text is not None and resolved_rns_dir:
-            cfg = Path(resolved_rns_dir) / "config"
+        if req.reticulum is not None:
+            await asyncio.to_thread(
+                update_reticulum_core_settings,
+                req.reticulum.enable_transport,
+                req.reticulum.share_instance,
+                req.reticulum.shared_instance_port,
+                req.reticulum.loglevel,
+                resolved_rns_dir,
+            )
+            restart_required = True
+        elif req.rns_config_text is not None:
+            cfg = resolve_rns_config_path(resolved_rns_dir)
             cfg.parent.mkdir(parents=True, exist_ok=True)
             await asyncio.to_thread(cfg.write_text, req.rns_config_text, encoding="utf-8")
             restart_required = True
