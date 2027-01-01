@@ -67,8 +67,8 @@ RetroWindow {
         target: backend
         function onInterfaceConfigSaved(restartRequired) {
             netRoot.wizardNotice = restartRequired
-                ? "Interface config saved. Restart Lattice to apply changes."
-                : "Interface config saved."
+                ? "Interface config saved. Restart rnsd/Lattice to apply changes."
+                : "Interface saved and activated live!"
         }
     }
 

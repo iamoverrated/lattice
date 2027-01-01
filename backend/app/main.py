@@ -23,6 +23,7 @@ from app.micron import parse_micron, parse_micron_ast
 from app.node_host import NodeHostService
 from app.qr_util import generate_qr_matrix
 from app.rns_config import (
+    apply_live_interface,
     delete_interface_config,
     read_interfaces_config,
     read_reticulum_core_settings,
@@ -312,7 +313,7 @@ def create_app(
 
     app = FastAPI(
         title="Modern Reticulum (RNS) Client",
-        version="0.2.1",
+        version="0.2.2",
         lifespan=lifespan,
     )
     app.state.pre_lxmf_service = lxmf_service
@@ -917,12 +918,18 @@ def create_app(
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        return {**data, "restart_required": True}
+        hot_applied = await asyncio.to_thread(
+            apply_live_interface, req.name, req.enabled, resolved_rns_dir
+        )
+        return {**data, "restart_required": not hot_applied}
 
     @app.delete("/api/rns/interfaces/{name}")
     async def remove_rns_interface(name: str) -> dict[str, Any]:
         data = await asyncio.to_thread(delete_interface_config, name, resolved_rns_dir)
-        return {**data, "restart_required": True}
+        hot_applied = await asyncio.to_thread(
+            apply_live_interface, name, False, resolved_rns_dir
+        )
+        return {**data, "restart_required": not hot_applied}
 
     @app.get("/api/settings")
     async def get_settings() -> dict[str, Any]:

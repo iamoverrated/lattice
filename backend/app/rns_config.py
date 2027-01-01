@@ -9,6 +9,11 @@ from typing import Any
 
 COMMUNITY_TCP_PRESETS: list[dict[str, Any]] = [
     {
+        "name": "Local Node (127.0.0.1)",
+        "target_host": "127.0.0.1",
+        "target_port": 4242,
+    },
+    {
         "name": "RNS Testnet Amsterdam",
         "target_host": "amsterdam.connect.reticulum.network",
         "target_port": 4965,
@@ -216,6 +221,51 @@ def upsert_interface_config(
     cfg["interfaces"][clean_name] = section
     cfg.write()
     return read_interfaces_config(config_dir)
+
+
+def apply_live_interface(
+    name: str,
+    enabled: bool,
+    config_dir: str | None = None,
+) -> bool:
+    """Hot-apply an interface change in standalone RNS without restarting.
+
+    Returns True if applied live, False when managed by an external rnsd.
+    """
+    try:
+        import RNS  # type: ignore[import-not-found]
+    except ImportError:
+        return False
+
+    rns = RNS.Reticulum.get_instance()
+    if rns is None or getattr(rns, "is_connected_to_shared_instance", False):
+        return False
+
+    clean_name = name.strip()
+    for iface in list(getattr(RNS.Transport, "interfaces", [])):
+        if getattr(iface, "name", None) == clean_name:
+            try:
+                if hasattr(iface, "detach"):
+                    iface.detach()
+            except Exception:
+                pass
+            try:
+                RNS.Transport.interfaces.remove(iface)
+            except ValueError:
+                pass
+
+    if not enabled:
+        return True
+
+    config_path = resolve_rns_config_path(config_dir)
+    cfg = _load_config_obj(config_path)
+    raw_ifaces = cfg.get("interfaces", {})
+    if not isinstance(raw_ifaces, dict) or clean_name not in raw_ifaces:
+        return False
+
+    section = raw_ifaces[clean_name]
+    rns._synthesize_interface(section, clean_name)
+    return True
 
 
 def delete_interface_config(name: str, config_dir: str | None = None) -> dict[str, Any]:

@@ -73,20 +73,34 @@ def _resolve_link_target(target: str, current_node: str | None) -> tuple[str, bo
     return t, False
 
 
-def _render_link(inner: str, current_node: str | None) -> str:
-    # Strip inline formatting inside link labels before splitting, otherwise bold labels break everything.
+_LINK_TARGET_SEP_RE = re.compile(r"`(?=(?::|/|https?://|lxmf://|[0-9a-fA-F]{32}))")
+
+
+def _split_link_inner(inner: str) -> tuple[str, str, str]:
+    """Split Micron link inner text into (label, target, fields) without stripping tags from target/fields."""
+    m = _LINK_TARGET_SEP_RE.search(inner)
+    if m is not None:
+        raw_label = inner[: m.start()]
+        rest = inner[m.end() :]
+        label = _INLINE_FMT_RE.sub("", raw_label).strip()
+        if "`" in rest:
+            target, fields = rest.split("`", 1)
+        else:
+            target, fields = rest, ""
+        return label, target, fields
+
     cleaned = _INLINE_FMT_RE.sub("", inner)
     parts = cleaned.split("`")
     if len(parts) == 1:
         label = parts[0].strip()
-        target = label
-        fields = ""
-    elif len(parts) == 2:
-        label, target = parts[0], parts[1]
-        fields = ""
-    else:
-        label, target = parts[0], parts[1]
-        fields = "`".join(parts[2:])
+        return label, label, ""
+    if len(parts) == 2:
+        return parts[0].strip(), parts[1], ""
+    return parts[0].strip(), parts[1], "`".join(parts[2:])
+
+
+def _render_link(inner: str, current_node: str | None) -> str:
+    label, target, fields = _split_link_inner(inner)
 
     label_text = html.escape(label.strip() or target.strip(), quote=True)
     resolved, is_external = _resolve_link_target(target, current_node)
@@ -401,18 +415,7 @@ def parse_micron(source: str, current_node: str | None = None) -> str:
 
 
 def _parse_link_run(inner: str, current_node: str | None) -> dict[str, Any]:
-    cleaned = _INLINE_FMT_RE.sub("", inner)
-    parts = cleaned.split("`")
-    if len(parts) == 1:
-        label = parts[0].strip()
-        target = label
-        fields = ""
-    elif len(parts) == 2:
-        label, target = parts[0], parts[1]
-        fields = ""
-    else:
-        label, target = parts[0], parts[1]
-        fields = "`".join(parts[2:])
+    label, target, fields = _split_link_inner(inner)
 
     resolved, is_external = _resolve_link_target(target, current_node)
     is_file = (

@@ -35,11 +35,11 @@ See the full walkthrough in [docs/user-guide.md](docs/user-guide.md).
 Download the latest release from GitHub Releases:
 - **Windows:** `lattice-windows-x64-setup.exe` (installer) or `lattice-windows-x64.zip` (portable)
 - **macOS (Apple Silicon):** `lattice-macos-arm64.dmg`
-- **Linux (x64):** `lattice-linux-x64.deb` (Debian/Ubuntu), `lattice-0.2.1.flatpak` (Flatpak), or `lattice-linux-x64.tar.gz` (portable)
+- **Linux (x64):** `lattice-linux-x64.deb` (Debian/Ubuntu), `lattice-0.2.2.flatpak` (Flatpak), or `lattice-linux-x64.tar.gz` (portable)
 
 ### Flatpak (Linux / Fedora KDE)
 ```bash
-flatpak install --user lattice-0.2.1.flatpak
+flatpak install --user lattice-0.2.2.flatpak
 flatpak run network.reticulum.Lattice
 ```
 

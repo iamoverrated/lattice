@@ -1116,6 +1116,7 @@ class BackendClient(QObject):
             self._rns_interfaces_config = d
             self.rnsInterfacesConfigChanged.emit()
             self.interfaceConfigSaved.emit(bool(d.get("restart_required", True)))
+            self.fetchDiagnostics()
 
         self._request(
             "POST",
@@ -1135,6 +1136,7 @@ class BackendClient(QObject):
             self._rns_interfaces_config = d
             self.rnsInterfacesConfigChanged.emit()
             self.interfaceConfigSaved.emit(bool(d.get("restart_required", True)))
+            self.fetchDiagnostics()
 
         self._request(
             "DELETE",

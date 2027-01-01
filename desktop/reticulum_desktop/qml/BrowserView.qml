@@ -633,19 +633,23 @@ RetroWindow {
                 onClicked: browserContextMenu.popup()
             }
 
-            Menu {
+            RetroMenu {
                 id: browserContextMenu
-                MenuItem {
+                theme: browserRoot.theme
+                RetroMenuItem {
+                    theme: browserRoot.theme
                     text: "Copy"
                     enabled: richEdit.selectedText.length > 0
                     onTriggered: richEdit.copy()
                 }
-                MenuItem {
+                RetroMenuItem {
+                    theme: browserRoot.theme
                     text: "Select All"
                     onTriggered: richEdit.selectAll()
                 }
                 MenuSeparator {}
-                MenuItem {
+                RetroMenuItem {
+                    theme: browserRoot.theme
                     text: "Refresh"
                     onTriggered: {
                         var tab = browserRoot.activeTab()
@@ -653,7 +657,8 @@ RetroWindow {
                         browserRoot.navigateActive(tab.address, false, entry.formData || null, true)
                     }
                 }
-                MenuItem {
+                RetroMenuItem {
+                    theme: browserRoot.theme
                     text: "Toggle Raw .mu"
                     onTriggered: {
                         var copy = browserRoot.tabs.slice()
@@ -766,9 +771,11 @@ RetroWindow {
                     acceptedButtons: Qt.RightButton
                     onClicked: runMenu.popup()
                 }
-                Menu {
+                RetroMenu {
                     id: runMenu
-                    MenuItem {
+                    theme: browserRoot.theme
+                    RetroMenuItem {
+                        theme: browserRoot.theme
                         text: "Copy"
                         onTriggered: {
                             if (runTxt.selectedText.length > 0) runTxt.copy()
