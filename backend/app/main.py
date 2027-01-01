@@ -126,6 +126,11 @@ class NodeHostUpdate(BaseModel):
     files_dir: str = Field(default="", max_length=512)
 
 
+class NodeHostPageUpdate(BaseModel):
+    path: str = Field(..., min_length=1, max_length=256)
+    content: str = Field(default="", max_length=524288)
+
+
 class PinnedSiteCreate(BaseModel):
     title: str = Field(..., min_length=1, max_length=200)
     address: str = Field(..., min_length=1, max_length=512)
@@ -307,7 +312,7 @@ def create_app(
 
     app = FastAPI(
         title="Modern Reticulum (RNS) Client",
-        version="0.2.0",
+        version="0.2.1",
         lifespan=lifespan,
     )
     app.state.pre_lxmf_service = lxmf_service
@@ -810,6 +815,29 @@ def create_app(
         await asyncio.to_thread(node_host.reload)
         ok = await asyncio.to_thread(node_host.announce)
         return {"announced": ok, **node_host.status()}
+
+    @app.get("/api/node-host/pages")
+    async def list_node_host_pages() -> dict[str, Any]:
+        pages = await asyncio.to_thread(node_host.list_pages)
+        return {"pages": pages}
+
+    @app.get("/api/node-host/page")
+    async def get_node_host_page(path: str = Query(..., min_length=1, max_length=256)) -> dict[str, Any]:
+        try:
+            content = await asyncio.to_thread(node_host.read_page, path)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return {"path": path, "content": content}
+
+    @app.post("/api/node-host/page")
+    async def save_node_host_page(req: NodeHostPageUpdate) -> dict[str, Any]:
+        try:
+            res = await asyncio.to_thread(node_host.write_page, req.path, req.content)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return res
 
     @app.get("/api/pinned")
     async def list_pinned() -> dict[str, Any]:

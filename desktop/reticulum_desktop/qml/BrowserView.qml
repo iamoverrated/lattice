@@ -107,6 +107,9 @@ RetroWindow {
     function handleLinkClick(href) {
         var r = linkRegistry[href]
         if (!r) return
+        if (r.target && String(r.target).toLowerCase().indexOf("lxmf://") === 0) {
+            if (backend.openLxmfUri(r.target)) return
+        }
         if (r.external) {
             backend.openExternalUrl(r.target)
         } else if (r.is_file) {
@@ -136,6 +139,9 @@ RetroWindow {
         pendingRefreshTarget = ""
         var clean = (address || "").trim()
         if (!clean) return
+        if (clean.toLowerCase().indexOf("lxmf://") === 0 && backend.openLxmfUri(clean)) {
+            return
+        }
         var copy = tabs.slice()
         var tab = Object.assign({}, copy[activeIdx])
         tab.address = clean

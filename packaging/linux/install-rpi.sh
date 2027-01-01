@@ -8,6 +8,7 @@ LOWRAM=false
 HEADLESS=false
 INSTALL_DESKTOP=false
 ALLOW_PIP_PYSIDE6=false
+INSTALL_SYSTEMD=false
 
 for arg in "$@"; do
     case "$arg" in
@@ -20,6 +21,9 @@ for arg in "$@"; do
         --desktop)
             INSTALL_DESKTOP=true
             ;;
+        --systemd)
+            INSTALL_SYSTEMD=true
+            ;;
         --pip-pyside6)
             ALLOW_PIP_PYSIDE6=true
             ;;
@@ -31,6 +35,7 @@ Options:
   --lowram, --software  Install ~/.local/bin/lattice-lowram (QT_QUICK_BACKEND=software)
   --headless            Install backend only (no Qt6/PySide6 required)
   --desktop             Also install application menu icon and .desktop launcher
+  --systemd             Install & enable user systemd service (lattice-backend.service)
   --pip-pyside6         Allow pip to install PySide6 if system packages are absent
   -h, --help            Show this help message
 EOF
@@ -102,6 +107,37 @@ EOF
     echo "Tip (Headless Pi Node + Remote Client):"
     echo "  Run backend only on Pi:  $REPO_ROOT/desktop/.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000"
     echo "  Connect from desktop:    RETICULUM_SERVER_URL=http://<pi-ip>:8000 reticulum-desktop"
+fi
+
+if [ "$INSTALL_SYSTEMD" = true ]; then
+    SYSTEMD_DIR="$HOME/.config/systemd/user"
+    mkdir -p "$SYSTEMD_DIR"
+    cat > "$SYSTEMD_DIR/lattice-backend.service" <<EOF
+[Unit]
+Description=Lattice Reticulum / LXMF Headless Backend
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=$REPO_ROOT
+ExecStart=$REPO_ROOT/desktop/.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
+EOF
+    if command -v systemctl >/dev/null 2>&1; then
+        systemctl --user daemon-reload || true
+        systemctl --user enable --now lattice-backend.service || true
+        echo ""
+        echo "Installed & started user service: lattice-backend.service"
+        echo "To keep it running when logged out (recommended on headless Pi):"
+        echo "  sudo loginctl enable-linger $USER"
+    else
+        echo "Wrote $SYSTEMD_DIR/lattice-backend.service (systemctl not found)."
+    fi
 fi
 
 if ! id -nG "$USER" | grep -qw dialout; then

@@ -19,17 +19,27 @@ A standalone Qt 6 / QML desktop client for Reticulum (RNS), NomadNet, and LXMF, 
 | :---: | :---: |
 | ![Lattice Browser](docs/screenshots/browser.png) | ![Lattice Chat](docs/screenshots/chat.png) |
 
+## Quick Start
+
+1. **Connect to Reticulum:** Open the **Network** tab → **+ ADD INTERFACE** to add `AutoInterface` (local LAN), a community `TCPClientInterface` (internet), or a USB LoRa **RNode**, then click **APPLY & RESTART RNS**.
+2. **Browse NomadNet:** Pick a discovered node in **Directory** (or paste `<hash>:/page/index.mu` in **Browser**). Pin sites to keep them readable offline.
+3. **Host Your Own Node:** In **Network → NODE HOST**, enable **Personal NomadNet Node**, click **SAVE & APPLY**, and use **EDIT PAGES (.mu)** / **BROWSE MY NODE** to publish `.mu` pages and files. Your **Node Hash** appears in the Network banner.
+4. **Chat over LXMF:** Open **Chat** to copy your **LXMF Hash**, view your QR / `lxmf://` identity, attach files, or pick a propagation node for offline delivery. Clicking or pasting any `lxmf://` link jumps straight to that chat.
+5. **Settings & Remote Pi:** Open **SETTINGS** to switch themes, configure tray/notifications, or toggle **Backend** between **EMBEDDED LOCAL** and **REMOTE PI / SERVER** (`http://<pi-ip>:8000`).
+
+See the full walkthrough in [docs/user-guide.md](docs/user-guide.md).
+
 ## Install
 
 ### Pre-built Releases (Windows, macOS, Linux)
 Download the latest release from GitHub Releases:
 - **Windows:** `lattice-windows-x64-setup.exe` (installer) or `lattice-windows-x64.zip` (portable)
 - **macOS (Apple Silicon):** `lattice-macos-arm64.dmg`
-- **Linux (x64):** `lattice-linux-x64.deb` (Debian/Ubuntu), `lattice-0.2.0.flatpak` (Flatpak), or `lattice-linux-x64.tar.gz` (portable)
+- **Linux (x64):** `lattice-linux-x64.deb` (Debian/Ubuntu), `lattice-0.2.1.flatpak` (Flatpak), or `lattice-linux-x64.tar.gz` (portable)
 
 ### Flatpak (Linux / Fedora KDE)
 ```bash
-flatpak install --user lattice-0.2.0.flatpak
+flatpak install --user lattice-0.2.1.flatpak
 flatpak run network.reticulum.Lattice
 ```
 

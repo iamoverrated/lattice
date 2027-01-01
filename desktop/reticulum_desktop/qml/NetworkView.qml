@@ -6,6 +6,8 @@ RetroWindow {
     id: netRoot
     title: "□ RETICULUM NETWORK // DIAGNOSTICS & INTERFACE WIZARD"
 
+    signal browseNode(string address)
+
     property string pathFilterMode: "all" // "all" | "direct" | "multihop" | "prop"
     property string pathSearch: ""
     property string wizardNotice: ""
@@ -162,6 +164,12 @@ RetroWindow {
                 spacing: 8
                 Text { text: "Pages (.mu):"; Layout.preferredWidth: 110; color: netRoot.theme.text; font.family: netRoot.theme.monoFont; font.pixelSize: 11 }
                 RetroTextField { id: hostPagesInput; theme: netRoot.theme; Layout.fillWidth: true; Layout.preferredWidth: 0; Layout.minimumWidth: 0; font.pixelSize: 11 }
+                RetroButton {
+                    theme: netRoot.theme
+                    compact: true
+                    text: "OPEN"
+                    onClicked: backend.openLocalFolder(hostPagesInput.text || ((backend.nodeHostStatus && backend.nodeHostStatus.pages_dir) || ""))
+                }
             }
 
             RowLayout {
@@ -169,6 +177,12 @@ RetroWindow {
                 spacing: 8
                 Text { text: "Files Dir:"; Layout.preferredWidth: 110; color: netRoot.theme.text; font.family: netRoot.theme.monoFont; font.pixelSize: 11 }
                 RetroTextField { id: hostFilesInput; theme: netRoot.theme; Layout.fillWidth: true; Layout.preferredWidth: 0; Layout.minimumWidth: 0; font.pixelSize: 11 }
+                RetroButton {
+                    theme: netRoot.theme
+                    compact: true
+                    text: "OPEN"
+                    onClicked: backend.openLocalFolder(hostFilesInput.text || ((backend.nodeHostStatus && backend.nodeHostStatus.files_dir) || ""))
+                }
             }
 
             Rectangle {
@@ -204,7 +218,7 @@ RetroWindow {
 
                     RowLayout {
                         Layout.fillWidth: true
-                        spacing: 8
+                        spacing: 6
                         RetroButton {
                             theme: netRoot.theme
                             compact: true
@@ -215,8 +229,24 @@ RetroWindow {
                         RetroButton {
                             theme: netRoot.theme
                             compact: true
+                            enabled: !!((backend.nodeHostStatus && backend.nodeHostStatus.running && backend.nodeHostStatus.destination_hash))
+                            text: "BROWSE MY NODE"
+                            onClicked: {
+                                nodeHostDialog.close()
+                                netRoot.browseNode(backend.nodeHostStatus.destination_hash + ":/page/index.mu")
+                            }
+                        }
+                        RetroButton {
+                            theme: netRoot.theme
+                            compact: true
+                            text: "EDIT PAGES (.mu)"
+                            onClicked: pageEditorDialog.openEditor()
+                        }
+                        RetroButton {
+                            theme: netRoot.theme
+                            compact: true
                             enabled: !!((backend.nodeHostStatus && backend.nodeHostStatus.running))
-                            text: "ANNOUNCE NOW"
+                            text: "ANNOUNCE"
                             onClicked: backend.announceNodeHost()
                         }
                         Item { Layout.fillWidth: true }
@@ -237,6 +267,164 @@ RetroWindow {
                     text: "SAVE & APPLY"
                     onClicked: {
                         backend.saveNodeHost(hostEnabledCheck.checked, hostNameInput.text, hostPagesInput.text, hostFilesInput.text)
+                    }
+                }
+            }
+        }
+    }
+
+    // Personal Node .mu Page Editor Dialog
+    Dialog {
+        id: pageEditorDialog
+        title: "PAGE EDITOR // MICRON (.mu)"
+        modal: true
+        anchors.centerIn: parent
+        width: 640
+        height: 520
+
+        property bool previewAfterSave: false
+
+        function openEditor() {
+            previewAfterSave = false
+            backend.fetchNodeHostPages()
+            var initial = (backend.nodeHostPages && backend.nodeHostPages.length > 0) ? backend.nodeHostPages[0] : "index.mu"
+            pagePathInput.text = initial
+            backend.loadNodeHostPage(initial)
+            open()
+        }
+
+        Connections {
+            target: backend
+            function onNodeHostPageLoaded(path, content) {
+                if (!pageEditorDialog.visible) return
+                pagePathInput.text = path
+                pageContentArea.text = content
+            }
+            function onNodeHostPageSaved(path) {
+                if (!pageEditorDialog.visible) return
+                pagePathInput.text = path
+                if (pageEditorDialog.previewAfterSave) {
+                    pageEditorDialog.previewAfterSave = false
+                    var st = backend.nodeHostStatus || ({})
+                    if (st.running && st.destination_hash) {
+                        pageEditorDialog.close()
+                        nodeHostDialog.close()
+                        netRoot.browseNode(st.destination_hash + ":/page/" + path)
+                    }
+                }
+            }
+        }
+
+        background: Item {
+            Rectangle {
+                anchors.fill: peFrame
+                anchors.leftMargin: 3
+                anchors.topMargin: 3
+                anchors.rightMargin: -3
+                anchors.bottomMargin: -3
+                color: netRoot.theme.border
+                opacity: 0.85
+            }
+            Rectangle {
+                id: peFrame
+                anchors.fill: parent
+                color: netRoot.theme.surface
+                border.color: netRoot.theme.border
+                border.width: 1
+            }
+        }
+
+        header: RetroTitleBar {
+            theme: netRoot.theme
+            title: "■ PERSONAL NODE // MICRON (.mu) PAGE EDITOR"
+            barHeight: 30
+        }
+
+        contentItem: ColumnLayout {
+            width: pageEditorDialog.availableWidth
+            spacing: 8
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+
+                Text { text: "Pages:"; color: netRoot.theme.text; font.family: netRoot.theme.monoFont; font.pixelSize: 11 }
+                ComboBox {
+                    id: pagePicker
+                    Layout.preferredWidth: 180
+                    model: backend.nodeHostPages || []
+                    onActivated: function(idx) {
+                        var p = textAt(idx)
+                        if (p) {
+                            pagePathInput.text = p
+                            backend.loadNodeHostPage(p)
+                        }
+                    }
+                }
+
+                Text { text: "Path:"; color: netRoot.theme.text; font.family: netRoot.theme.monoFont; font.pixelSize: 11 }
+                RetroTextField {
+                    id: pagePathInput
+                    theme: netRoot.theme
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 0
+                    Layout.minimumWidth: 0
+                    placeholderText: "index.mu"
+                    font.pixelSize: 11
+                }
+
+                RetroButton {
+                    theme: netRoot.theme
+                    compact: true
+                    text: "LOAD"
+                    onClicked: backend.loadNodeHostPage(pagePathInput.text)
+                }
+            }
+
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                color: netRoot.theme.surfaceAlt
+                border.color: netRoot.theme.borderMuted
+                border.width: 1
+
+                ScrollView {
+                    anchors.fill: parent
+                    anchors.margins: 4
+                    TextArea {
+                        id: pageContentArea
+                        color: netRoot.theme.text
+                        font.family: netRoot.theme.monoFont
+                        font.pixelSize: 12
+                        wrapMode: TextEdit.Wrap
+                        selectByMouse: true
+                        background: Item {}
+                    }
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                RetroButton {
+                    theme: netRoot.theme
+                    compact: true
+                    enabled: !!((backend.nodeHostStatus && backend.nodeHostStatus.running && backend.nodeHostStatus.destination_hash))
+                    text: "SAVE & PREVIEW"
+                    onClicked: {
+                        pageEditorDialog.previewAfterSave = true
+                        backend.saveNodeHostPage(pagePathInput.text, pageContentArea.text)
+                    }
+                }
+                Item { Layout.fillWidth: true }
+                RetroButton { theme: netRoot.theme; text: "CLOSE"; onClicked: pageEditorDialog.close() }
+                RetroButton {
+                    theme: netRoot.theme
+                    variant: "primary"
+                    text: "SAVE PAGE"
+                    onClicked: {
+                        pageEditorDialog.previewAfterSave = false
+                        backend.saveNodeHostPage(pagePathInput.text, pageContentArea.text)
                     }
                 }
             }
@@ -609,6 +797,14 @@ RetroWindow {
                     enabled: !!((backend.nodeHostStatus && backend.nodeHostStatus.destination_hash))
                     text: "COPY HASH"
                     onClicked: backend.copyToClipboard(backend.nodeHostStatus.destination_hash)
+                }
+
+                RetroButton {
+                    theme: netRoot.theme
+                    compact: true
+                    enabled: !!((backend.nodeHostStatus && backend.nodeHostStatus.running && backend.nodeHostStatus.destination_hash))
+                    text: "BROWSE"
+                    onClicked: netRoot.browseNode(backend.nodeHostStatus.destination_hash + ":/page/index.mu")
                 }
             }
 

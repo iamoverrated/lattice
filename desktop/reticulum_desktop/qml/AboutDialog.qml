@@ -54,7 +54,7 @@ Dialog {
                 spacing: 4
 
                 Text {
-                    text: "LATTICE // v0.2.0"
+                    text: "LATTICE // v0.2.1"
                     color: aboutDialog.theme.text
                     font.family: aboutDialog.theme.monoFont
                     font.pixelSize: 16

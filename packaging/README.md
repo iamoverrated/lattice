@@ -27,7 +27,7 @@ RETICULUM_SERVER_URL=http://<pi-ip>:8000 reticulum-desktop
 ## Flatpak (Linux)
 ```bash
 ./packaging/flatpak/build-bundle.sh
-flatpak install --user lattice-0.2.0.flatpak
+flatpak install --user lattice-0.2.1.flatpak
 flatpak run network.reticulum.Lattice
 ```
 

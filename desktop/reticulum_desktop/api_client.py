@@ -170,7 +170,13 @@ class BackendClient(QObject):
     identityImported = Signal(str)
     minimizeToTrayChanged = Signal()
     notificationsEnabledChanged = Signal()
+    backendModeChanged = Signal()
+    remoteServerUrlChanged = Signal()
     nodeHostStatusChanged = Signal()
+    nodeHostPagesChanged = Signal()
+    nodeHostPageLoaded = Signal(str, str)
+    nodeHostPageSaved = Signal(str)
+    openChatRequested = Signal()
     pinnedSitesChanged = Signal()
     pageLoaded = Signal("QVariantMap")
     pageError = Signal(str)
@@ -182,6 +188,15 @@ class BackendClient(QObject):
         self._server_url: str = str(
             self._settings.value("serverUrl", "http://localhost:8000")
         ).rstrip("/")
+        self._backend_mode: str = str(
+            self._settings.value("backendMode", "embedded")
+        ).strip() or "embedded"
+        if self._backend_mode not in {"embedded", "remote"}:
+            self._backend_mode = "embedded"
+        self._remote_server_url: str = str(
+            self._settings.value("remoteServerUrl", "http://localhost:8000")
+        ).rstrip("/")
+        self._embedded_starter: Any = None
         self._theme_name: str = str(self._settings.value("themeName", "yorha"))
         self._minimize_to_tray: bool = str(
             self._settings.value("minimizeToTray", "true")
@@ -213,6 +228,7 @@ class BackendClient(QObject):
         self._peer_stamp_cost: dict[str, Any] = {}
         self._identity_share: dict[str, Any] = {}
         self._node_host_status: dict[str, Any] = {}
+        self._node_host_pages: list[str] = []
         self._pinned_sites: list[dict[str, Any]] = []
 
         self._nam = QNetworkAccessManager(self)
@@ -341,9 +357,55 @@ class BackendClient(QObject):
     def identityShare(self) -> dict[str, Any]:
         return self._identity_share
 
+    @Property(str, notify=backendModeChanged)
+    def backendMode(self) -> str:
+        return self._backend_mode
+
+    @Property(str, notify=remoteServerUrlChanged)
+    def remoteServerUrl(self) -> str:
+        return self._remote_server_url
+
+    def setEmbeddedStarter(self, starter: Any) -> None:
+        self._embedded_starter = starter
+
+    @Slot(str, str)
+    def applyBackendProfile(self, mode: str, remote_url: str) -> None:
+        clean_mode = "remote" if str(mode).strip() == "remote" else "embedded"
+        clean_remote = str(remote_url or "").strip().rstrip("/")
+        if clean_mode == "remote" and not clean_remote:
+            self.statusMessage.emit("Remote backend URL is required.")
+            return
+
+        self._backend_mode = clean_mode
+        self._settings.setValue("backendMode", clean_mode)
+        self.backendModeChanged.emit()
+
+        if clean_remote:
+            self._remote_server_url = clean_remote
+            self._settings.setValue("remoteServerUrl", clean_remote)
+            self.remoteServerUrlChanged.emit()
+
+        target_url = clean_remote
+        if clean_mode == "embedded":
+            if self._embedded_starter is not None:
+                target_url = str(self._embedded_starter()).rstrip("/")
+            else:
+                target_url = self._server_url
+
+        if target_url and target_url != self._server_url:
+            self.serverUrl = target_url
+            self.connectAll()
+            self.statusMessage.emit(
+                f"Switched to {'remote' if clean_mode == 'remote' else 'embedded'} backend ({target_url})."
+            )
+
     @Property("QVariantMap", notify=nodeHostStatusChanged)
     def nodeHostStatus(self) -> dict[str, Any]:
         return self._node_host_status
+
+    @Property("QStringList", notify=nodeHostPagesChanged)
+    def nodeHostPages(self) -> list[str]:
+        return self._node_host_pages
 
     @Property("QVariantList", notify=pinnedSitesChanged)
     def pinnedSites(self) -> list[dict[str, Any]]:
@@ -722,9 +784,29 @@ class BackendClient(QObject):
             self._unread_count = 0
             self.unreadCountChanged.emit()
 
+    @staticmethod
+    def _parse_lxmf_peer(raw: str) -> str:
+        s = (raw or "").strip()
+        if s.lower().startswith("lxmf://"):
+            s = s[7:]
+        s = s.split("?", 1)[0].split("#", 1)[0].strip().strip("/").lower()
+        if len(s) == 32 and all(c in "0123456789abcdef" for c in s):
+            return s
+        return ""
+
+    @Slot(str, result=bool)
+    def openLxmfUri(self, uri: str) -> bool:
+        peer = self._parse_lxmf_peer(uri)
+        if not peer:
+            return False
+        self.openConversation(peer)
+        self.openChatRequested.emit()
+        return True
+
     @Slot(str)
     def openConversation(self, peer_hash: str) -> None:
-        clean = peer_hash.strip().lower()
+        parsed = self._parse_lxmf_peer(peer_hash)
+        clean = parsed if parsed else peer_hash.strip().lower()
         self._active_peer = clean
         self.clearUnread()
         self.messagesChanged.emit()
@@ -1100,6 +1182,64 @@ class BackendClient(QObject):
             self.statusMessage.emit("Personal NomadNet node announced.")
 
         self._request("POST", "/api/node-host/announce", body={}, on_success=ok)
+
+    @Slot(str)
+    def openLocalFolder(self, path: str) -> None:
+        clean = (path or "").strip()
+        if not clean:
+            self.statusMessage.emit("Folder path is empty.")
+            return
+        p = Path(clean)
+        p.mkdir(parents=True, exist_ok=True)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(p)))
+
+    @Slot()
+    def fetchNodeHostPages(self) -> None:
+        def ok(d: dict[str, Any]) -> None:
+            self._node_host_pages = list(d.get("pages", []))
+            self.nodeHostPagesChanged.emit()
+
+        self._request("GET", "/api/node-host/pages", on_success=ok)
+
+    @Slot(str)
+    def loadNodeHostPage(self, path: str) -> None:
+        clean = (path or "").strip()
+        if not clean:
+            return
+        q = QUrl.toPercentEncoding(clean).data().decode("ascii")
+
+        def ok(d: dict[str, Any]) -> None:
+            self.nodeHostPageLoaded.emit(str(d.get("path", clean)), str(d.get("content", "")))
+
+        self._request(
+            "GET",
+            f"/api/node-host/page?path={q}",
+            on_success=ok,
+            on_error=lambda err: self.statusMessage.emit(f"Failed to load page: {err}"),
+        )
+
+    @Slot(str, str)
+    def saveNodeHostPage(self, path: str, content: str) -> None:
+        clean = (path or "").strip()
+        if not clean:
+            self.statusMessage.emit("Page filename is required.")
+            return
+
+        def ok(d: dict[str, Any]) -> None:
+            saved_path = str(d.pop("path", clean))
+            self._node_host_status = d
+            self.nodeHostStatusChanged.emit()
+            self.fetchNodeHostPages()
+            self.nodeHostPageSaved.emit(saved_path)
+            self.statusMessage.emit(f"Saved {saved_path}.")
+
+        self._request(
+            "POST",
+            "/api/node-host/page",
+            body={"path": clean, "content": content},
+            on_success=ok,
+            on_error=lambda err: self.statusMessage.emit(f"Failed to save page: {err}"),
+        )
 
     @Slot()
     def fetchPinnedSites(self) -> None:

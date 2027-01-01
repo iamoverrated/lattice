@@ -50,6 +50,13 @@ ApplicationWindow {
         }
     }
 
+    Connections {
+        target: backend
+        function onOpenChatRequested() {
+            root.currentView = 3
+        }
+    }
+
     SettingsDialog {
         id: settingsDialog
         theme: appTheme
@@ -237,6 +244,10 @@ ApplicationWindow {
             NetworkView {
                 id: networkView
                 theme: appTheme
+                onBrowseNode: function(address) {
+                    root.currentView = 1
+                    browserView.openAddress(address, false, null)
+                }
             }
         }
     }

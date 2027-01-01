@@ -16,11 +16,13 @@ Dialog {
     property string configPath: ""
     property string noticeText: ""
     property bool advancedMode: false
+    property string profileMode: "embedded"
 
     onOpened: {
         noticeText = ""
         advancedMode = false
-        serverUrlInput.text = backend.serverUrl
+        profileMode = backend.backendMode || "embedded"
+        serverUrlInput.text = backend.remoteServerUrl || backend.serverUrl
         trayCheck.checked = backend.minimizeToTray
         notifyCheck.checked = backend.notificationsEnabled
         backend.fetchSettings()
@@ -160,7 +162,34 @@ Dialog {
                 Layout.fillWidth: true
                 spacing: 8
                 Text {
-                    text: "Backend URL:"
+                    text: "Backend:"
+                    Layout.preferredWidth: 110
+                    color: settingsDialog.theme.text
+                    font.family: settingsDialog.theme.monoFont
+                    font.pixelSize: 11
+                }
+                RetroButton {
+                    theme: settingsDialog.theme
+                    compact: true
+                    variant: settingsDialog.profileMode === "embedded" ? "primary" : "default"
+                    text: "EMBEDDED LOCAL"
+                    onClicked: settingsDialog.profileMode = "embedded"
+                }
+                RetroButton {
+                    theme: settingsDialog.theme
+                    compact: true
+                    variant: settingsDialog.profileMode === "remote" ? "primary" : "default"
+                    text: "REMOTE PI / SERVER"
+                    onClicked: settingsDialog.profileMode = "remote"
+                }
+                Item { Layout.fillWidth: true }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                Text {
+                    text: settingsDialog.profileMode === "remote" ? "Remote URL:" : "Active URL:"
                     Layout.preferredWidth: 110
                     color: settingsDialog.theme.text
                     font.family: settingsDialog.theme.monoFont
@@ -170,6 +199,9 @@ Dialog {
                     id: serverUrlInput
                     theme: settingsDialog.theme
                     Layout.fillWidth: true
+                    enabled: settingsDialog.profileMode === "remote"
+                    placeholderText: "http://raspberrypi.local:8000"
+                    text: settingsDialog.profileMode === "remote" ? (backend.remoteServerUrl || "") : backend.serverUrl
                     font.pixelSize: 11
                 }
             }
@@ -319,10 +351,7 @@ Dialog {
                 variant: "primary"
                 text: "SAVE"
                 onClicked: {
-                    if (serverUrlInput.text.trim() && serverUrlInput.text.trim() !== backend.serverUrl) {
-                        backend.serverUrl = serverUrlInput.text.trim()
-                        backend.connectAll()
-                    }
+                    backend.applyBackendProfile(settingsDialog.profileMode, serverUrlInput.text)
                     backend.minimizeToTray = trayCheck.checked
                     backend.notificationsEnabled = notifyCheck.checked
                     if (settingsDialog.advancedMode) {

@@ -36,20 +36,30 @@ def main() -> int:
             break
 
     embedded: EmbeddedBackend | None = None
+    embedded_url: str = ""
     remote_url = os.getenv("RETICULUM_SERVER_URL", "").strip()
 
+    def ensure_embedded() -> str:
+        nonlocal embedded, embedded_url
+        if embedded is None:
+            data_dir = Path(
+                QStandardPaths.writableLocation(
+                    QStandardPaths.StandardLocation.AppDataLocation
+                )
+            )
+            embedded = EmbeddedBackend(data_dir=data_dir)
+            embedded_url = embedded.start()
+            app.aboutToQuit.connect(embedded.stop)
+        return embedded_url
+
     client = BackendClient(parent=app)
+    client.setEmbeddedStarter(ensure_embedded)
     if remote_url:
         client.serverUrl = remote_url
+    elif client.backendMode == "remote" and client.remoteServerUrl:
+        client.serverUrl = client.remoteServerUrl
     else:
-        data_dir = Path(
-            QStandardPaths.writableLocation(
-                QStandardPaths.StandardLocation.AppDataLocation
-            )
-        )
-        embedded = EmbeddedBackend(data_dir=data_dir)
-        client.serverUrl = embedded.start()
-        app.aboutToQuit.connect(embedded.stop)
+        client.serverUrl = ensure_embedded()
 
     engine = QQmlApplicationEngine()
     engine.rootContext().setContextProperty("backend", client)
@@ -61,6 +71,11 @@ def main() -> int:
         if embedded is not None:
             embedded.stop()
         return 1
+
+    for arg in sys.argv[1:]:
+        if arg.strip().lower().startswith("lxmf://"):
+            client.openLxmfUri(arg)
+            break
 
     root_window = engine.rootObjects()[0]
 

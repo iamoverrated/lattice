@@ -178,6 +178,43 @@ class NodeHostService:
     def stop(self) -> None:
         self.running = False
 
+    def _resolve_page_path(self, rel_path: str) -> Path:
+        clean = rel_path.strip().lstrip("/\\")
+        if not clean:
+            raise ValueError("Page path is required.")
+        root = self.pages_dir.resolve()
+        target = (root / clean).resolve()
+        if target != root and root not in target.parents:
+            raise ValueError("Invalid page path.")
+        return target
+
+    def list_pages(self) -> list[str]:
+        self.ensure_dirs()
+        return [
+            p.relative_to(self.pages_dir).as_posix()
+            for p in sorted(self.pages_dir.rglob("*"))
+            if p.is_file()
+        ]
+
+    def read_page(self, rel_path: str) -> str:
+        self.ensure_dirs()
+        target = self._resolve_page_path(rel_path)
+        if not target.is_file():
+            raise FileNotFoundError(f"Page not found: {rel_path}")
+        return target.read_text(encoding="utf-8")
+
+    def write_page(self, rel_path: str, content: str) -> dict[str, Any]:
+        self.ensure_dirs()
+        target = self._resolve_page_path(rel_path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+        if self.running:
+            self.reload()
+        return {
+            "path": target.relative_to(self.pages_dir).as_posix(),
+            **self.status(),
+        }
+
     def status(self) -> dict[str, Any]:
         return {
             "enabled": self.enabled,
